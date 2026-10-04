@@ -2,7 +2,7 @@ package chemistry
 
 // FingerprintVersion identifies the persisted screening representation. Change
 // it whenever feature generation changes so stored fingerprints are rebuilt.
-const FingerprintVersion = 3
+const FingerprintVersion = 4
 const MaxFingerprintBatch = 128
 
 // Fingerprint contains necessary (not sufficient) graph features. Unscreenable

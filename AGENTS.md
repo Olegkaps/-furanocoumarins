@@ -315,6 +315,8 @@ use Debian and compile with the `rdkit` build tag. A build without native RDKit
 must explicitly reject structure requests, never pretend text similarity is
 substructure matching. Never case-fold SMILES. Relaxed atom matching preserves
 explicit heteroatoms; relaxed bonds preserve double/triple/aromatic constraints.
+With bond multiplicity off, explicit doubles accept double or aromatic target
+bonds; aromatic query bonds remain aromatic and triples remain exact.
 Stereo matching is independently selectable. Limits and native scan concurrency
 are part of the public endpoint's resource bounds. Native calls run in at most two
 reusable local worker processes; kill and reap a timed-out worker before

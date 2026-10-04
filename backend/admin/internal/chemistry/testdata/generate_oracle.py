@@ -22,6 +22,10 @@ for entry in source['structures']:
  if m is None: invalid.append(entry);continue
  valid.append((entry,m))
 queries=['C','CC','CO','CN','C=C','C#N','C1CCCCC1','C1CCCCCC1','C1CCCCCCC1','c1ccccc1','c1ccncc1','C1CCOC1','O=C1OC=CC=C1','C1=CC2=C(C=CO2)C3=C1C=CC(=O)O3','C1=CC(=O)OC2=CC3=C(C=CO3)C=C21','C[C@H](O)C(=O)O','C[C@@H](O)C(=O)O','F/C=C/F','F/C=C\\F','[13CH3]O','[NH3+]CC(=O)[O-]','O.O','O[CH3]','c1ccc(O[CH3])cc1','c1ccc(O[CH2][CH3])cc1','[OH]c1ccccc1','c1cc([CH3])ccc1','c1ccc(OC)cc1']
+queries += ['C1C2C(=CC3OC=CC=3C=2)OC(=O)C=1',
+            'C1C2C(=CC3CC=CC=3C=2)CC(=C)C=1',
+            'C1C2C(CC3OCCC3C2)OC(=O)C1',
+            'CC(C)([C@@H]1CC2=C(O1)C=CC3=C2OC(=O)C=C3)O']
 def query(smiles,bond_order,hetero):
  m=Chem.MolFromSmiles(smiles)
  # Convert molecule into query graph, retaining RDKit's chemical predicates.
@@ -39,6 +43,8 @@ def query(smiles,bond_order,hetero):
   for b in m.GetBonds():
    if b.GetBondType()==Chem.BondType.SINGLE:
     q.ReplaceBond(b.GetIdx(),Chem.BondFromSmarts('~'))
+   elif b.GetBondType()==Chem.BondType.DOUBLE:
+    q.GetBondWithIdx(b.GetIdx()).ExpandQuery(Chem.BondFromSmarts(':'),Chem.CompositeQueryType.COMPOSITE_OR)
  return q
 cases=[]
 for s in queries:

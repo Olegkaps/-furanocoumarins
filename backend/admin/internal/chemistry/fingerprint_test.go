@@ -115,7 +115,7 @@ func TestFingerprintConstraintsNeverExcludeExactMatches(t *testing.T) {
 	}
 }
 
-// The independent workbook oracle covers 1,082,368 query/target decisions across
+// The independent workbook oracle covers all query/target decisions across
 // every mode. Screening may admit extra candidates, but must retain every hit.
 func TestWorkbookFingerprintOracle(t *testing.T) {
 	data := loadWorkbook(t)

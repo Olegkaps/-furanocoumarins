@@ -48,6 +48,7 @@ export function StructureOptions({
       </label>
       <small>
         Explicit heteroatoms, hydrogen counts and multiple bonds must always match.
+        {" "}With bond multiplicity off, double bonds also match aromatic bonds; single bonds may match any bond.
         {" "}Use <code>O[CH3]</code> to keep a methyl end from extending to <code>OCC</code>.
         {" "}Unmarked positions still allow substitutions.
       </small>

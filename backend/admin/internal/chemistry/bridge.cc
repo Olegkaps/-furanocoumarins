@@ -52,6 +52,12 @@ extern "C" void* furano_parse(const char* smiles, int query, int bonds, int hete
             RDKit::QueryBond replacement(*bond);
             replacement.setQuery(RDKit::makeBondNullQuery());
             mol->replaceBond(n, &replacement);
+          } else if (bond->getBondType() == RDKit::Bond::DOUBLE) {
+            // Atom substitutions can change perceived aromaticity. Retain
+            // multiple-bond character while admitting an aromatic target.
+            RDKit::QueryBond replacement(*static_cast<const RDKit::QueryBond*>(bond));
+            replacement.expandQuery(RDKit::makeBondOrderEqualsQuery(RDKit::Bond::AROMATIC), Queries::COMPOSITE_OR);
+            mol->replaceBond(n, &replacement);
           }
         }
       }
@@ -146,7 +152,11 @@ extern "C" int furano_fingerprint(void* molecule, int mode, int32_t* output, int
           unsigned next = bond->getOtherAtomIdx(at);
           if (visited[next]) continue;
           path.push_back((mode & 1) ? static_cast<unsigned>(bond->getBondType()) : 0);
-          anchoredPath.push_back(bond->getBondType() == RDKit::Bond::SINGLE ? 0 : static_cast<unsigned>(bond->getBondType()));
+          auto anchor = bond->getBondType();
+          // Relaxed double queries also match aromatic targets. Normalize on
+          // both sides; aromatic queries remain exact in the native postfilter.
+          if (!(mode & 1) && anchor == RDKit::Bond::AROMATIC) anchor = RDKit::Bond::DOUBLE;
+          anchoredPath.push_back(anchor == RDKit::Bond::SINGLE ? 0 : static_cast<unsigned>(anchor));
           walk(next, depth + 1);
           anchoredPath.pop_back();
           path.pop_back();

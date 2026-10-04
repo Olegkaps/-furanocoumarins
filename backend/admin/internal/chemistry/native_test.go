@@ -5,6 +5,7 @@ package chemistry
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -65,6 +66,53 @@ func TestSubstructureModes(t *testing.T) {
 				t.Fatalf("query %s target %s got %v want %v", tt.query, tt.target, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestAromaticityAndStereoAcrossModes(t *testing.T) {
+	const psoralen = "C1C2C(=CC3OC=CC=3C=2)OC(=O)C=1"
+	const carbon = "C1C2C(=CC3CC=CC=3C=2)CC(=C)C=1"
+	const saturated = "C1C2C(CC3OCCC3C2)OC(=O)C1"
+	const stereo = "CC(C)([C@@H]1CC2=C(O1)C=CC3=C2OC(=O)C=C3)O"
+	for _, tc := range []struct {
+		name, query, target string
+		// Indexed by BondOrder + 2*AllowHeteroAtoms; stereo is checked separately.
+		want           [4]bool
+		oppositeStereo bool
+	}{
+		{"same aromatic graph", psoralen, psoralen, [4]bool{true, true, true, true}, false},
+		{"carbon substitutions retain aromatic hits", carbon, psoralen, [4]bool{false, false, true, false}, false},
+		{"saturated query broadens bonds", saturated, psoralen, [4]bool{true, false, true, false}, false},
+		{"saturated analogue remains included", saturated, saturated, [4]bool{true, true, true, true}, false},
+		{"aromatic query excludes saturated analogue", psoralen, saturated, [4]bool{}, false},
+		{"double matches aromatic", "C1=CCCCC1", "c1ccccc1", [4]bool{true, false, true, false}, false},
+		{"double excludes saturated", "C1=CCCCC1", "C1CCCCC1", [4]bool{}, false},
+		{"triple excludes aromatic", "C#C", "c1ccccc1", [4]bool{}, false},
+		{"same fused stereochemistry", stereo, stereo, [4]bool{true, true, true, true}, false},
+		{"opposite fused stereochemistry", stereo, strings.Replace(stereo, "@@", "@", 1), [4]bool{true, true, true, true}, true},
+		{"opposite alkene stereochemistry", "F/C=C/F", "F/C=C\\F", [4]bool{true, true, true, true}, true},
+	} {
+		for mask := 0; mask < 8; mask++ {
+			t.Run(fmt.Sprintf("%s/mode%d", tc.name, mask), func(t *testing.T) {
+				opts := Options{BondOrder: mask&1 != 0, AllowHeteroAtoms: mask&2 != 0, Stereochemistry: mask&4 != 0}
+				idx, err := NewIndex([]string{tc.target})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer idx.Close()
+				hits, err := idx.Search(context.Background(), tc.query, opts, 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := tc.want[mask&3] && !(tc.oppositeStereo && opts.Stereochemistry)
+				if (len(hits) == 1) != want {
+					t.Fatalf("%s in %s: got %v want %t", tc.query, tc.target, hits, want)
+				}
+				if want && !fingerprintCandidate(nativeFingerprint(tc.target), nativeFingerprint(tc.query), FingerprintMode(opts)) {
+					t.Fatal("screening discarded an exact match")
+				}
+			})
+		}
 	}
 }
 func TestInvalidAndLifecycle(t *testing.T) {
