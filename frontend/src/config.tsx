@@ -28,7 +28,7 @@ const config = {
         "#9A3412",
         "#1E3A8A",
     ],
-    /** Client-side TTL for cached GET /search, /metadata, /article (ms). */
+    /** Client-side TTL for cached /search, /metadata, /article responses (ms). */
     "API_CACHE_TTL_MS": 30 * 60 * 1000,
     /** Keep query-history groups for this long (default ~1.5 years). */
     "QUERY_HISTORY_RETENTION_MS": 18 * 30 * 24 * 60 * 60 * 1000,

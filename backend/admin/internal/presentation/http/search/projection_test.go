@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,6 +135,48 @@ func TestSearchProjectionHTTP(t *testing.T) {
 			} else {
 				require.Contains(t, body, "truncated")
 			}
+		})
+	}
+}
+
+func TestSearchPOSTCarriesLongCyrillicQueryThroughGETPipeline(t *testing.T) {
+	source := projectionFixture()
+	server := fiber.New()
+	server.Post("/search", NewHandler(&app.Container{Search: appsearch.NewService(projectionReader{source}, nil)}).SearchMainAppPost)
+	requestBody, err := json.Marshal(SearchRequest{Query: "names = '" + strings.Repeat("Ж", 5000) + "'"})
+	require.NoError(t, err)
+	request := httptest.NewRequest("POST", "/search?columns=names&limit=1&entity_page=2026-10-12", strings.NewReader(string(requestBody)))
+	request.Header.Set("Content-Type", "application/json")
+	response, err := server.Test(request)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, fiber.StatusOK, response.StatusCode)
+	var body domainsearch.SearchResponse
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&body))
+	require.Len(t, body.Metadata, 1)
+	require.Equal(t, "names", body.Metadata[0].Column)
+	require.Len(t, body.Data, 1)
+	require.NotNil(t, body.Truncated)
+	require.True(t, *body.Truncated)
+}
+
+func TestSearchPOSTRejectsMalformedAndOversizedBodies(t *testing.T) {
+	server := fiber.New()
+	server.Post("/search", NewHandler(&app.Container{}).SearchMainAppPost)
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{name: "malformed", body: `{`, status: fiber.StatusBadRequest},
+		{name: "oversized", body: strings.Repeat(" ", 16*1024*8+1), status: fiber.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(fiber.MethodPost, "/search", strings.NewReader(tc.body))
+			request.Header.Set("Content-Type", "application/json")
+			response, err := server.Test(request)
+			require.NoError(t, err)
+			require.Equal(t, tc.status, response.StatusCode)
+			require.NoError(t, response.Body.Close())
 		})
 	}
 }

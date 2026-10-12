@@ -29,6 +29,7 @@ import { StructureDrawer } from "./StructureDrawer";
 import { MoleculePreview } from "./MoleculePreview";
 import { usePublicConfig } from "../shared/publicConfig";
 import { ClassificationAutocompleteNote } from "./ClassificationAutocompleteNote";
+import { createSavedSearch, savedSearchFallback } from "./SavedSearchWorkspace";
 export type SearchColumn = {
   column: string;
   name?: string;
@@ -59,6 +60,7 @@ export type SearchFormProps = {
   columnLabel?: (column: SearchColumn, label: string) => React.ReactNode;
   columnAction?: (column: SearchColumn) => React.ReactNode;
   externalError?: string;
+  submitting?: boolean;
 };
 const suggestionKey = (s: SearchSuggestion) => JSON.stringify([s.column, s.value, s.conditions]);
 const label = (column: SearchColumn) =>
@@ -90,7 +92,7 @@ export function searchableMetadataColumns(metadataColumns: SearchColumn[]) {
   );
 }
 
-export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classificationLabel, columnLabel, columnAction, externalError = "" }: SearchFormProps) {
+export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classificationLabel, columnLabel, columnAction, externalError = "", submitting = false }: SearchFormProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const columns = useMemo(
@@ -318,8 +320,9 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
           type="submit"
           className="btn btn-primary"
           data-tour="search-submit"
+          disabled={submitting}
         >
-          Search
+          {submitting ? "Saving…" : "Search"}
         </button>
           {open && (
             <ul
@@ -488,6 +491,9 @@ function SearchApp() {
   const publicConfig = usePublicConfig();
   const [metadataColumns, setMetadataColumns] = useState<SearchColumn[]>([]);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submission = useRef(0);
+  useEffect(() => () => { submission.current++; }, []);
   useEffect(() => {
     let live = true;
     cachedGet("/metadata").then(response => {
@@ -505,8 +511,24 @@ function SearchApp() {
     }, { signal: request.signal });
     return response.data?.suggestions ?? [];
   };
+  const startSearch = (query: string) => {
+    const current = ++submission.current;
+    const params = new URLSearchParams({ query });
+    setSubmitting(true);
+    setError("");
+    void createSavedSearch("/table", params).then(saved => {
+      if (submission.current !== current) return;
+      navigate(`/table?s=${encodeURIComponent(saved.id)}`, { state: { savedSearch: saved } });
+    }).catch(() => {
+      if (submission.current !== current) return;
+      const fallback = savedSearchFallback("/table", params);
+      navigate(fallback.to, { state: fallback.state });
+    }).finally(() => {
+      if (submission.current === current) setSubmitting(false);
+    });
+  };
   return <><FullNavigation pageName="home" /><PageTour tourId="search" />
-    <SearchForm metadataColumns={metadataColumns} fetchSuggestions={fetchSuggestions} onSearch={query => navigate(`/table?query=${encodeURIComponent(query)}`)} classificationLabel={publicConfig.classification_autocomplete_label} externalError={error} />
+    <SearchForm metadataColumns={metadataColumns} fetchSuggestions={fetchSuggestions} onSearch={startSearch} submitting={submitting} classificationLabel={publicConfig.classification_autocomplete_label} externalError={error} />
   </>;
 }
 export default SearchApp;

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { isSearchResponse } from "./search-request";
 
 test("fixed methyl stays local while other substitutions remain searchable", async ({ page }) => {
   test.skip(process.env.AUTOCOMPLETE_WORKBOOK_LIVE !== "1", "requires local workbook-backed native search");
@@ -13,7 +14,7 @@ test("fixed methyl stays local while other substitutions remain searchable", asy
   await expect(page.getByRole("option").first()).toBeVisible();
   await expect(page.getByRole("option").first().getByRole("img")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("fixed-methyl.png") });
-  const result = page.waitForResponse(response => new URL(response.url()).pathname === "/search" && new URL(response.url()).searchParams.has("q"));
+  const result = page.waitForResponse(response => isSearchResponse(response, query => query !== ""));
   await page.getByRole("button", { name: "Search", exact: true }).click();
   expect((await result).ok()).toBeTruthy();
   const input = page.getByRole("combobox", { name: "Search query", exact: true });
@@ -23,7 +24,7 @@ test("fixed methyl stays local while other substitutions remain searchable", asy
   const fixedCount = Number((await rowCount.innerText()).trim());
   expect(fixedCount).toBeGreaterThan(0);
   await input.fill("smiles SUBSTRUCTURE[hetero] 'c1ccc(OC)cc1'");
-  const openResult = page.waitForResponse(response => new URL(response.url()).pathname === "/search" && new URL(response.url()).searchParams.get("q") === "smiles SUBSTRUCTURE[hetero] 'c1ccc(OC)cc1'");
+  const openResult = page.waitForResponse(response => isSearchResponse(response, query => query === "smiles SUBSTRUCTURE[hetero] 'c1ccc(OC)cc1'"));
   await input.press("Enter");
   expect((await openResult).ok()).toBeTruthy();
   await expect.poll(async () => Number((await rowCount.innerText()).trim())).toBeGreaterThan(fixedCount);

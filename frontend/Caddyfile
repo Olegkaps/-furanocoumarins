@@ -6,6 +6,8 @@
         /metadata-versions/* \
         /autocomplete \
         /autocomplete/* \
+		/saved-searches \
+		/saved-searches/* \
         /article/* \
         /catalog/* \
         /pages/* \
@@ -56,14 +58,26 @@
     # must receive index.html instead of the backend's empty-query 400 JSON.
     @search_api {
         path /search
+		method GET
         query q=*
     }
+
+	@search_api_post {
+		path /search
+		method POST
+	}
 
     handle @search_api {
         reverse_proxy {$FURANO_BACKEND_ORIGIN:https://176.108.251.108.nip.io} {
             header_up Host {upstream_hostport}
         }
     }
+
+	handle @search_api_post {
+		reverse_proxy {$FURANO_BACKEND_ORIGIN:https://176.108.251.108.nip.io} {
+			header_up Host {upstream_hostport}
+		}
+	}
 
     handle @backend {
         reverse_proxy {$FURANO_BACKEND_ORIGIN:https://176.108.251.108.nip.io} {

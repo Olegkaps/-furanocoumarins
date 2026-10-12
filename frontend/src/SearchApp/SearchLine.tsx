@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
 import { ChevronRight } from "@gravity-ui/icons";
 import { compactStructureQuery } from "./StructureOptions";
 import { QueryInput } from "./QueryInput";
+import { useWorkspaceSearchParams, WorkspaceLink, type SearchWorkspacePath } from "./SavedSearchWorkspace";
 
 /** Search form that only updates the URL; data loading is owned by useCompareSeries. */
 export function SearchLine({
@@ -11,7 +11,7 @@ export function SearchLine({
   /** data-tour id for the page tour (table vs tree). */
   tourTarget?: string;
 }) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useWorkspaceSearchParams();
   const query = searchParams.get("query") ?? "";
   const [request, setRequest] = useState(() => compactStructureQuery(query));
 
@@ -61,8 +61,8 @@ export function EmptyResponse() {
   return <p className="empty-state">No data for given request</p>;
 }
 
-export function SearchLink({ path, text, disabled = false }: { path: string; text: string; disabled?: boolean }) {
-  const [searchParams] = useSearchParams();
+export function SearchLink({ path, text, disabled = false }: { path: SearchWorkspacePath; text: string; disabled?: boolean }) {
+  const [searchParams] = useWorkspaceSearchParams();
   const tourTarget =
     path === "/tree"
       ? "table-goto-tree"
@@ -76,15 +76,10 @@ export function SearchLink({ path, text, disabled = false }: { path: string; tex
         <span role="link" aria-disabled="true" style={{ opacity: 0.5, cursor: "not-allowed" }} title="Phylogenetic tree requires at least two taxa">
           {text}
         </span>
-      ) : <Link
-        to={{
-          pathname: path,
-          search: searchParams.toString() ? `?${searchParams.toString()}` : "",
-        }}
-      >
+      ) : <WorkspaceLink path={path} params={searchParams}>
         {text}
         <ChevronRight />
-      </Link>}
+      </WorkspaceLink>}
     </div>
   );
 }

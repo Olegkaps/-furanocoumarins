@@ -7,10 +7,14 @@ import "./PublicationMainExport.css";
 import { ChevronLeft, ChevronRight, Xmark } from "@gravity-ui/icons";
 
 async function read(path: string, signal: AbortSignal, params?: Record<string, string>) {
-  const response = await api.get(path, { signal, params, timeout: 15000, headers: path === "/metadata-versions/latest" ? { Authorization: `Bearer ${getToken()}` } : {}, responseType: "text", transformResponse: [(text: string) => {
+  const { q = "", ...projection } = params ?? {};
+  const options = { signal, params: path === "/search" ? projection : params, timeout: 15000, headers: path === "/metadata-versions/latest" ? { Authorization: `Bearer ${getToken()}` } : {}, responseType: "text" as const, transformResponse: [(text: string) => {
     if (text.length > 2 * 1024 * 1024) throw new Error("Response too large; narrow the filter.");
     return JSON.parse(text);
-  }] });
+  }] };
+  const response = path === "/search"
+    ? await api.post(path, { q }, options)
+    : await api.get(path, options);
   return response.data;
 }
 type Update = (index: number, column: string, value: CellValue, automatic?: boolean) => void;

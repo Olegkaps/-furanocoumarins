@@ -50,6 +50,28 @@ test("explicit public cache endpoints use exact keys while autocomplete stays me
   }
 });
 
+test("large Unicode comparison searches use POST with the query only in JSON", async () => {
+  const originalPost = api.post;
+  const calls = [];
+  const query = `название = 'дягиль' AND ${"(names = 'x') OR ".repeat(2000)}names = 'y'`;
+  try {
+    await cache.clearApiCache();
+    api.post = async (url, body, options) => {
+      calls.push({ url, body, options });
+      return { status: 200, data: { metadata: [], data: [{ id: "hit" }] } };
+    };
+    await cache.cachedSearch(query);
+    await cache.cachedSearch(query);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "/search");
+    assert.deepEqual(calls[0].body, { q: query });
+    assert.deepEqual(calls[0].options, {});
+  } finally {
+    api.post = originalPost;
+    await cache.clearApiCache();
+  }
+});
+
 test("aborting one public-cache consumer never shares its request with another", async () => {
   const originalGet = api.get;
   const first = new AbortController();

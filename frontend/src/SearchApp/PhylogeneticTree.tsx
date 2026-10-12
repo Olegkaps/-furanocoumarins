@@ -1,9 +1,8 @@
-import { useSearchParams } from "react-router-dom";
-import { Link } from "react-router-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isEmpty } from "../shared/api";
 import { ZoomableContainer, type ZoomableHandle } from "../shared/ui";
 import config from "../config";
+import { useWorkspaceSearchParams, WorkspaceLink } from "./SavedSearchWorkspace";
 import {
   ArrowUpRightFromSquare,
   FontCase,
@@ -658,7 +657,7 @@ function CountButton({
   plain?: boolean;
   countMode: CountMode;
 }) {
-  const [searchParams] = useSearchParams();
+  const [searchParams] = useWorkspaceSearchParams();
 
   const showLink =
     !plain &&
@@ -730,10 +729,11 @@ function CountButton({
   const linkSearch = next.toString();
 
   return (
-    <Link
+    <WorkspaceLink
       className={blockClass}
       data-tour="tree-subtree-link"
-      to={{ pathname: "/tree", search: linkSearch }}
+      path="/tree"
+      params={new URLSearchParams(linkSearch)}
       title="Open subtree"
       aria-label="Open subtree"
     >
@@ -745,7 +745,7 @@ function CountButton({
         />
       </span>
       {chips}
-    </Link>
+    </WorkspaceLink>
   );
 }
 
@@ -1534,7 +1534,7 @@ function PhilogeneticTreeOrNull({
   compareBarPrimaryQuery?: string;
 }) {
   const publicConfig = usePublicConfig();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useWorkspaceSearchParams();
 
   const tag = searchParams.get("tag") || "original";
   const countMode = parseCountMode(searchParams.get("count"));

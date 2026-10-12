@@ -112,6 +112,12 @@ CREATE TABLE IF NOT EXISTS chemdb.taxon_id_mapping_current (
 	if err != nil {
 		return err
 	}
+	if _, err = s.db.ExecContext(ctx, fmt.Sprintf(savedSearchSchema,
+		savedSearchCreationLock,
+		savedSearchRecordBytes, savedSearchRecordBytes, savedSearchRecordBytes, savedSearchRecordBytes,
+		savedSearchRecordBytes, savedSearchRecordBytes, savedSearchRecordBytes)); err != nil {
+		return err
+	}
 	if _, err = s.db.ExecContext(ctx, structureIndexSchema); err != nil {
 		return err
 	}

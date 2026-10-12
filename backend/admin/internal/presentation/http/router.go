@@ -22,6 +22,7 @@ import (
 	pageshandler "admin/internal/presentation/http/pages"
 	publicationhandler "admin/internal/presentation/http/publicationreader"
 	"admin/internal/presentation/http/response"
+	savedsearchhandler "admin/internal/presentation/http/savedsearch"
 	searchhandler "admin/internal/presentation/http/search"
 	tableshandler "admin/internal/presentation/http/tables"
 	"admin/settings"
@@ -56,6 +57,7 @@ func NewApp(container *app.Container) *fiber.App {
 
 	externalAuth := authmasterhandler.New(container)
 	search := searchhandler.NewHandler(container)
+	savedSearch := savedsearchhandler.NewHandler(container)
 	tables := tableshandler.NewHandler(container)
 	bibtex := bibtexhandler.NewHandler(container)
 	catalog := cataloghandler.NewHandler(container)
@@ -69,6 +71,9 @@ func NewApp(container *app.Container) *fiber.App {
 	app.Get("/autocomplete", search.Autocomplete)
 	app.Get("/autocomplete/:column", search.Autocomplete)
 	app.Get("/search", search.SearchMainApp)
+	app.Post("/search", search.SearchMainAppPost)
+	app.Post("/saved-searches", savedSearch.Create)
+	app.Get("/saved-searches/:id", savedSearch.Get)
 	app.Get("/article/:id", bibtex.GetArticle)
 	app.Get("/catalog/:kind/record", catalog.Record)
 	app.Get("/catalog/:kind/count", catalog.Count)

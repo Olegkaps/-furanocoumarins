@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { mockSavedSearches } from "./search-request";
 
 const metadata = [
   { column: "species", name: "Species name", type: "search specie" },
@@ -8,6 +9,7 @@ const metadata = [
   { column: "ref", name: "Publication", type: "search set ref[]" },
 ];
 test.beforeEach(async ({ page }) => {
+  await mockSavedSearches(page);
   await page.addInitScript(() => {
     for (const page of ["search", "table"])
       localStorage.setItem(`fuco-tour:v1:${page}`, "done");
@@ -15,9 +17,9 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/metadata", (route) =>
     route.fulfill({ json: { metadata } }),
   );
-  await page.route("**/search?*", (route) =>
-    route.fulfill({ json: { metadata, data: [] } }),
-  );
+  await page.route("**/search*", (route) => route.request().method() === "POST"
+    ? route.fulfill({ json: { metadata, data: [] } })
+    : route.fallback());
 });
 test("one input, fuzzy ranked values, column labels, grouped filters and exact conditions", async ({
   page,
@@ -115,9 +117,7 @@ test("parsed bibliography suggestions select the reference identifier", async ({
   await page.getByRole("combobox").fill("citrus");
   await page.getByRole("option").click();
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  expect(new URL(page.url()).searchParams.get("query")).toBe(
-    "ref CONTAINS 'Smith2020'",
-  );
+  await expect(page.getByRole("combobox", { name: "Search query", exact: true })).toHaveValue("ref CONTAINS 'Smith2020'");
 });
 test("results value completion requests only the selected column and retains fuzzy matches", async ({
   page,
@@ -199,7 +199,7 @@ test("typed substructure submits the pattern and options without selecting a sug
   await page.getByRole("button", { name: "SMILES substructure", exact: true }).click();
   await page.getByRole("combobox").fill("C1CCCCC1");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  expect(new URL(page.url()).searchParams.get("query")).toBe("(smiles SUBSTRUCTURE 'C1CCCCC1')");
+  await expect(page.getByRole("combobox", { name: "Search query", exact: true })).toHaveValue("(smiles SUBSTRUCTURE 'C1CCCCC1')");
 });
 
 test("all-columns search supports catalogs larger than the explicit-filter limit", async ({

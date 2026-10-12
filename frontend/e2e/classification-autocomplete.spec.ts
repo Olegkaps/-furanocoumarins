@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { mockSavedSearches } from "./search-request";
 
 const metadata = [
   { column: "taxon", name: "Species", type: "search clas[0] specie" },
@@ -10,11 +11,12 @@ const genus = { column: "parent", type: metadata[1].type, value: "Angelica" };
 const species = { column: "taxon", type: metadata[0].type, value: "archangelica" };
 
 test.beforeEach(async ({ page }) => {
+  await mockSavedSearches(page);
   await page.addInitScript(() => {
     for (const p of ["search", "table"]) localStorage.setItem(`fuco-tour:v1:${p}`, "done");
   });
   await page.route("**/metadata", route => route.fulfill({ json: { metadata } }));
-  await page.route("**/search?*", route => route.fulfill({ json: { metadata, data: [] } }));
+  await page.route("**/search*", route => route.request().method() === "POST" ? route.fulfill({ json: { metadata, data: [] } }) : route.fallback());
 });
 
 for (const full of [true, false]) {
@@ -36,7 +38,7 @@ for (const full of [true, false]) {
     await input.fill(full ? "angelca archang" : "angelca");
     await page.getByRole("option").click();
     await page.getByRole("button", { name: "Search", exact: true }).click();
-    const query = new URL(page.url()).searchParams.get("query");
+    const query = await page.getByRole("combobox", { name: "Search query", exact: true }).inputValue();
     expect(query).toBe(full ? "(taxon = 'archangelica' AND parent = 'Angelica')" : "parent = 'Angelica'");
     await expect(page.getByRole("combobox", { name: "Search query", exact: true })).not.toHaveValue(/__classification_name/);
   });
@@ -51,7 +53,7 @@ test("typed full name works without choosing a suggestion", async ({ page }) => 
   await page.getByRole("checkbox", { name: "genus + species", exact: true }).check();
   await page.getByRole("combobox").fill("Angelica archangelica");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  const query = new URL(page.url()).searchParams.get("query");
+  const query = await page.getByRole("combobox", { name: "Search query", exact: true }).inputValue();
   expect(query).toContain("(parent = 'Angelica' AND taxon = 'archangelica')");
   expect(query).not.toContain(combined);
 });
@@ -84,9 +86,8 @@ test("identical labels in different classification systems retain distinct selec
   await page.getByRole("option").filter({ hasText: "(accepted)" }).click();
   await expect(page.getByRole("list", { name: "Search conditions" }).getByRole("listitem")).toHaveCount(2);
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  expect(new URL(page.url()).searchParams.get("query")).toBe(
-    "(taxon = 'archangelica' AND parent = 'Angelica') OR (taxon_accepted = 'archangelica' AND parent_accepted = 'Angelica')",
-  );
+  await expect(page.getByRole("combobox", { name: "Search query", exact: true })).toHaveValue(
+    "(taxon = 'archangelica' AND parent = 'Angelica') OR (taxon_accepted = 'archangelica' AND parent_accepted = 'Angelica')");
 });
 
 for (const operator of ["OR", "AND"]) {
@@ -119,9 +120,8 @@ test(`selected values and remaining input combine with ${operator}`, async ({ pa
   await page.getByRole("checkbox", { name: "Species", exact: true }).check();
   await input.fill("Ruta");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  expect(new URL(page.url()).searchParams.get("query")).toBe(
-    `(taxon = 'archangelica' AND parent = 'Angelica') ${operator} (taxon = 'sphondylium' AND parent = 'Heracleum') ${operator} radicals CONTAINS 'O''Brien' ${operator} (taxon = 'Ruta' OR parent = 'Ruta')`,
-  );
+  await expect(page.getByRole("combobox", { name: "Search query", exact: true })).toHaveValue(
+    `(taxon = 'archangelica' AND parent = 'Angelica') ${operator} (taxon = 'sphondylium' AND parent = 'Heracleum') ${operator} radicals CONTAINS 'O''Brien' ${operator} (taxon = 'Ruta' OR parent = 'Ruta')`);
 });
 
 }

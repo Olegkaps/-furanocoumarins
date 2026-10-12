@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { isSearchResponse } from "./search-request";
 
 test("workbook combined fuzzy name selects matching observations", async ({ page }) => {
   test.skip(process.env.AUTOCOMPLETE_WORKBOOK_LIVE !== "1", "requires local workbook-backed site");
@@ -14,7 +15,7 @@ test("workbook combined fuzzy name selects matching observations", async ({ page
   const option = page.getByRole("option").filter({ hasText: /^Angelica archangelicagenus/ });
   await expect(option).toBeVisible();
   await option.click();
-  const responsePromise = page.waitForResponse(r => new URL(r.url()).pathname === "/search" && new URL(r.url()).searchParams.has("q"));
+  const responsePromise = page.waitForResponse(r => isSearchResponse(r, query => query !== ""));
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const response = await responsePromise;
   expect(response.ok()).toBeTruthy();
@@ -54,14 +55,14 @@ test(`Heracleum selections honor ${operator} against actual observations`, async
   }
   expect(names[0]).not.toBe(names[1]);
   if (operator === "AND") await page.getByRole("radio", { name: "All (AND)", exact: true }).check();
-  const responsePromise = page.waitForResponse(r => new URL(r.url()).pathname === "/search" && new URL(r.url()).searchParams.has("q"));
+  const responsePromise = page.waitForResponse(r => isSearchResponse(r, query => query !== ""));
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const response = await responsePromise;
   expect(response.ok()).toBeTruthy();
   const body = await response.json();
   if (operator === "AND") {
     expect(body.data).toHaveLength(0);
-    expect(new URL(page.url()).searchParams.get("query")).toContain(") AND (");
+    await expect(page.getByRole("combobox", { name: "Search query", exact: true })).toHaveValue(/\) AND \(/);
     return;
   }
   expect(body.data.length).toBeGreaterThan(0);
@@ -72,7 +73,7 @@ test(`Heracleum selections honor ${operator} against actual observations`, async
     actual.add(full);
   }
   expect([...actual].sort()).toEqual([...names].sort());
-  expect(new URL(page.url()).searchParams.get("query")).toContain(") OR (");
+  await expect(page.getByRole("combobox", { name: "Search query", exact: true })).toHaveValue(/\) OR \(/);
 });
 
 }

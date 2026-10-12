@@ -1,5 +1,6 @@
 import { expect, request as playwrightRequest, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import * as XLSX from "xlsx";
+import { isSearchResponse, mockSavedSearches, searchRequestQuery } from "./search-request";
 
 async function waitForAccessExpiry(page: Page) {
 	await expect.poll(() => page.evaluate(() => {
@@ -522,8 +523,8 @@ test("passwordless migrated superuser has immediate authority, repeat magic logi
 		await expect(page.getByRole("list", { name: "Search conditions" })).toContainText(choice);
 		const expectedPredicates = [expression, "species = 'Ruta graveolens'"].sort();
 		const searchResponse = page.waitForResponse((response) =>
-			new URL(response.url()).pathname === "/search" &&
-			JSON.stringify(new URL(response.url()).searchParams.get("q")?.split(" AND ").sort()) === JSON.stringify(expectedPredicates),
+			isSearchResponse(response, query =>
+				JSON.stringify(query.split(" AND ").sort()) === JSON.stringify(expectedPredicates)),
 		);
 		await page.getByRole("button", { name: "Search", exact: true }).click();
 		const result = await searchResponse;
@@ -1054,6 +1055,7 @@ test("repaired imported memberships restore browser authority", async ({ page, r
 });
 
 test("public scientific search builds queries, groups domain results, and anonymous mutations are denied", async ({ page, request }) => {
+	await mockSavedSearches(page);
 	const metadata = [
 		{ column: "species", name: "Species", description: "Scientific species", type: "table_0 keycolumn search specie" },
 		{ column: "chemical", name: "Chemical", description: "Furanocoumarin", type: "table_0 keycolumn search chemical" },
@@ -1066,8 +1068,9 @@ test("public scientific search builds queries, groups domain results, and anonym
 	let capturedQuery = "";
 	await page.route("**/metadata", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ metadata }) }));
 	await page.route("**/autocomplete?*", (route) => route.fulfill({ json: { suggestions: [{ column: "species", show_name: "Species", value: "Ruta graveolens" }] } }));
-	await page.route("**/search?*", (route) => {
-		capturedQuery = new URL(route.request().url()).searchParams.get("q") ?? "";
+	await page.route("**/search*", (route) => {
+		if (route.request().method() !== "POST") return route.fallback();
+		capturedQuery = searchRequestQuery(route.request());
 		return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ metadata, data: [
 			{ species: "Ruta graveolens", chemical: "Bergapten", smiles: "COC1=CC2=C(C=C1)C(=O)OC2", safe_source: "ref-a, case report 1, line\nbreak, ../logout?admin#x", dangerous_source: "alert(1)", authority_source: "evil", references: "ref-a, ref-b" },
 			{ species: "Ruta graveolens", chemical: "Xanthotoxin", smiles: "COC1=CC2=COC(=O)C2=C1", safe_source: "ref-c", dangerous_source: "alert(1)", authority_source: "evil", references: "ref-c" },
@@ -1128,6 +1131,7 @@ test("public scientific search builds queries, groups domain results, and anonym
 });
 
 test("scientific grouping keeps delimiter-collision tuples distinct", async ({ page }) => {
+	await mockSavedSearches(page);
 	const metadata = [
 		{ column: "species", name: "Species", description: "Species", type: "table_specie keycolumn search" },
 		{ column: "chemical", name: "Chemical", description: "Chemical", type: "table_chemical keycolumn search" },
@@ -1135,10 +1139,10 @@ test("scientific grouping keeps delimiter-collision tuples distinct", async ({ p
 	];
 	await page.route("**/metadata", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ metadata }) }));
 	await page.route("**/autocomplete?*", (route) => route.fulfill({ json: { suggestions: [{ column: "species", show_name: "Species", value: "c" }] } }));
-	await page.route("**/search?*", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ metadata, data: [
+	await page.route("**/search*", (route) => route.request().method() === "POST" ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ metadata, data: [
 		{ chemical: "ab", species: "c", references: "same-ref" },
 		{ chemical: "a", species: "bc", references: "same-ref" },
-	] }) }));
+	] }) }) : route.fallback());
 	await page.goto("/search");
 	await dismissAdminTour(page);
 	const speciesInput = page.locator('[data-tour="search-autocomplete"] input');

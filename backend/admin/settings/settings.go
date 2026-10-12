@@ -41,7 +41,10 @@ type Config struct {
 	// It must point at a bucket endpoint that allows read access, never at credentials.
 	S3PublicBaseURL string        `env:"S3_PUBLIC_BASE_URL"`
 	SearchCacheTTL  time.Duration `env:"SEARCH_CACHE_TTL" env-default:"5m"`
-	AuthMasterURL   string        `env:"AUTH_MASTER_URL" env-default:"http://authd:8080"`
+	// SavedSearchMaxStorageBytes bounds live saved-search state, including a
+	// fixed per-record storage allowance. Expired rows release quota on cleanup.
+	SavedSearchMaxStorageBytes int64  `env:"SAVED_SEARCH_MAX_STORAGE_BYTES" env-default:"1073741824"`
+	AuthMasterURL              string `env:"AUTH_MASTER_URL" env-default:"http://authd:8080"`
 	// Public copy for taxonomy controls is deployed with the backend because
 	// workbook classifications and their sources are administrator-configured.
 	TaxonomyInfo                    string `env:"TAXONOMY_INFO" env-default:"Taxonomy according to NCBI is given starting with subtribes. Taxonomy of genus and species is given according to original articles, POWO site and Pimenov (the expert in Apiaceae taxonomy) opinion."`
@@ -73,6 +76,9 @@ var CassandraCollectionSeparators = []rune{' ', '_'}
 func (c Config) Validate() error {
 	if c.SmtpTimeout <= 0 {
 		return fmt.Errorf("SMTP_TIMEOUT must be positive")
+	}
+	if c.SavedSearchMaxStorageBytes <= 0 {
+		return fmt.Errorf("SAVED_SEARCH_MAX_STORAGE_BYTES must be positive")
 	}
 	return nil
 }

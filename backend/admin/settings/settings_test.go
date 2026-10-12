@@ -35,13 +35,23 @@ func TestSMTPTimeoutDefaultAndValidation(t *testing.T) {
 	if !ok || field.Tag.Get("env-default") != "5s" {
 		t.Fatalf("SMTP_TIMEOUT default missing: %+v", field.Tag)
 	}
-	if err := (Config{SmtpTimeout: 5 * time.Second}).Validate(); err != nil {
+	if err := (Config{SmtpTimeout: 5 * time.Second, SavedSearchMaxStorageBytes: 1}).Validate(); err != nil {
 		t.Fatal(err)
 	}
 	for _, timeout := range []time.Duration{0, -time.Second} {
 		if err := (Config{SmtpTimeout: timeout}).Validate(); err == nil {
 			t.Fatalf("expected timeout %s to fail", timeout)
 		}
+	}
+}
+
+func TestSavedSearchStorageLimitIsConfigurableAndPositive(t *testing.T) {
+	field, ok := reflect.TypeOf(Config{}).FieldByName("SavedSearchMaxStorageBytes")
+	if !ok || field.Tag.Get("env") != "SAVED_SEARCH_MAX_STORAGE_BYTES" || field.Tag.Get("env-default") == "" {
+		t.Fatalf("saved-search storage limit must be environment-backed: %+v", field)
+	}
+	if err := (Config{SmtpTimeout: time.Second, SavedSearchMaxStorageBytes: 0}).Validate(); err == nil {
+		t.Fatal("zero saved-search storage limit must fail")
 	}
 }
 

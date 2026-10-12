@@ -4,6 +4,11 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+x-minio-image: &minio-image
+  image: furanocoumarins-minio:RELEASE.2025-10-15T17-29-55Z
+  build:
+    context: ./deploy/minio
+
 services:
   # nginx:
   #   image: nginx:latest
@@ -33,7 +38,11 @@ services:
     environment:
       AUTH_MASTER_URL: http://authd:8080
       ALLOW_ORIGIN: http://localhost:5173
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
       SMTP_TIMEOUT: "5s"
+      MAIL: auth@localhost
+      MAIL_SECRET: ""
     depends_on:
       minio-init:
         condition: service_completed_successfully
@@ -91,7 +100,7 @@ services:
       - back
     logging: *default-logging
     healthcheck:
-      test: ["CMD", "/healthcheck"]
+      test: ["CMD", "/healthcheck", "http://127.0.0.1:8080/healthz"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -161,8 +170,8 @@ services:
 #      - ps
 
   minio:
+    <<: *minio-image
     hostname: minio
-    image: minio/minio:latest
     command: server /data
     expose:
       - "9000"
@@ -184,7 +193,7 @@ services:
       retries: 30
 
   minio-init:
-    image: minio/minio:latest
+    <<: *minio-image
     entrypoint: ["/bin/sh", "/init/provision-local.sh"]
     environment:
       MINIO_ROOT_USER: minioadmin
@@ -202,7 +211,7 @@ services:
   # Reconciles a changed policy bind mount even when Compose retains minio-init
   # from a previous run against the same named volume.
   minio-policy:
-    image: minio/minio:latest
+    <<: *minio-image
     entrypoint: ["/bin/sh", "/init/reconcile-local-policy.sh"]
     restart: unless-stopped
     environment:

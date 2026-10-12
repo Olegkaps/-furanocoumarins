@@ -28,6 +28,7 @@ import { guardComparePayloads } from "../shared/schemaGuard";
 import { QueryInput } from "./QueryInput";
 import { MoleculePreview } from "./MoleculePreview";
 import { substructureQuerySmiles } from "./StructureOptions";
+import { useWorkspaceSearchParams } from "./SavedSearchWorkspace";
 
 export type CompareSeries = {
   query: string;
@@ -123,7 +124,7 @@ function subscribeCompareLoad(
   };
 }
 
-export function useCompareSeries(primaryQuery: string): {
+export function useCompareSeries(primaryQuery: string, workspaceParams?: URLSearchParams): {
   series: CompareSeries[];
   colorsByQuery: Record<string, string>;
   extraQueries: string[];
@@ -133,7 +134,8 @@ export function useCompareSeries(primaryQuery: string): {
   minusQueries: string[];
   loading: boolean;
 } {
-  const [searchParams] = useSearchParams();
+  const [routerParams] = useSearchParams();
+  const searchParams = workspaceParams ?? routerParams;
   const extraQueries = useMemo(
     () => readCompareQueriesFromParams(searchParams),
     [searchParams],
@@ -399,7 +401,7 @@ export function QueryCompareBar({
   primaryQuery: string;
   colorsByQuery: Record<string, string>;
 }) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useWorkspaceSearchParams();
   const { state } = useLocation();
   const extras = readCompareQueriesFromParams(searchParams);
   const hiddenQueries = readHiddenCompareQueriesFromParams(searchParams);

@@ -22,6 +22,7 @@ import { CacheSchemaBanner } from "./shared/CacheSchemaBanner";
 import { restoreCookieSession } from "./shared/api";
 import { PublicConfigProvider } from "./shared/PublicConfigProvider";
 import CatalogPage from "./Catalog/CatalogPage";
+import { SavedSearchWorkspace } from "./SearchApp/SavedSearchWorkspace";
 
 
 function App() {
@@ -55,8 +56,8 @@ function App() {
               {/* Legacy path form; redirects via SubstancePage query parsing */}
               <Route path="/page/:smiles" element={<SubstancePage />}/>
               <Route path="/taxon/:rank" element={<TaxonPage />}/>
-              <Route path="/table" element={<AppResultTable />}/>
-              <Route path="/tree" element={<AppPhilogeneticTree />}/>
+              <Route path="/table" element={<SavedSearchWorkspace path="/table"><AppResultTable /></SavedSearchWorkspace>}/>
+              <Route path="/tree" element={<SavedSearchWorkspace path="/tree"><AppPhilogeneticTree /></SavedSearchWorkspace>}/>
               <Route path="/login" element={<AdminLogin />}/>
               <Route path="/logout" element={<AdminLogout />}/>
               <Route path="/reset" element={<AdminReset />}/>

@@ -202,6 +202,31 @@ columns without the guided-form `search` marker. Operators must match physical
 text/set behavior. Value requests must be debounced, bounded and discard stale
 results. Keep query examples in the page-help tours aligned with the grammar.
 
+## Saved search links
+
+Public `POST /saved-searches` stores bounded result/tree URL state in PostgreSQL;
+`GET /saved-searches/:id` resolves an opaque random ID. Links expire 18 calendar
+months after creation and missing/expired IDs return 404. These public writes
+save only search state, never scientific data or administrator configuration.
+They are not snapshots of scientific results: opening a link searches the active
+dataset. Do not put credentials or private data in shared state.
+Exact-state reuse preserves the original expiry. `SAVED_SEARCH_MAX_STORAGE_BYTES`
+bounds charged payload bytes plus per-record overhead, not PostgreSQL file size.
+Keep expiry cleanup and usage accounting atomic; expired links must free quota.
+
+`SavedSearchWorkspace` resolves short `?s=` links without expanding the address
+bar. Preserve the complete query parameters, including comparisons, classification
+and chemical identity choices, when sharing or switching between table and tree.
+Legacy table/tree URLs with a query automatically save their full parameters and
+replace the current history entry with a short link. Keep results usable while
+saving; late responses must not overwrite newer navigation or edits. Do not
+automatically retry URLs carrying a save-failure warning. Search execution uses
+`POST /search` with a JSON `q` field to avoid request-line limits; GET remains
+backward compatible.
+Both methods must retain identical parsing, projection and authorization behavior.
+If persistence fails, search falls back to the equivalent legacy URL with a
+visible warning. Missing or expired IDs must never display a previous link's data.
+
 ## Publication Reader
 
 `/admin/publication-reader` is an admin-only review workspace. Its three API

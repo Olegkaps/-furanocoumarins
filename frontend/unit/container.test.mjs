@@ -23,6 +23,10 @@ test("frontend container serves the SPA without nginx PID files", () => {
   assert.match(caddyfile, /^\s*@search_api \{$/m);
   assert.match(caddyfile, /^\s*path \/search$/m);
   assert.match(caddyfile, /^\s*query q=\*$/m);
+  assert.match(caddyfile, /^\s*\/saved-searches \\$/m);
+  assert.match(caddyfile, /^\s*\/saved-searches\/\* \\$/m);
+  assert.match(caddyfile, /@search_api_post\s*\{\s*path \/search\s+method POST\s*\}/);
+  assert.match(caddyfile, /handle @search_api_post\s*\{\s*reverse_proxy/);
   assert.match(caddyfile, /^\s*reverse_proxy \{\$FURANO_BACKEND_ORIGIN:https:\/\/176\.108\.251\.108\.nip\.io\}/m);
   assert.match(frontendConfig, /import\.meta\.env\.PROD\s*\?\s*window\.location\.origin/);
 });

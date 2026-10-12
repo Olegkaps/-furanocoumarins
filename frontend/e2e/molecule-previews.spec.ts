@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { mockSavedSearches } from "./search-request";
 
 const molecule = "O=c1ccc2cc3occc3cc2o1";
 const metadata = [
@@ -6,11 +7,12 @@ const metadata = [
   { column: "name", show_name: "Chemical name", type: "chemical search" },
 ];
 test.beforeEach(async ({ page }) => {
+  await mockSavedSearches(page);
   await page.addInitScript(() => {
     for (const name of ["search", "table"]) localStorage.setItem(`fuco-tour:v1:${name}`, "done");
   });
   await page.route("**/metadata", route => route.fulfill({ json: { metadata } }));
-  await page.route("**/search?*", route => route.fulfill({ json: { metadata, data: [] } }));
+  await page.route("**/search*", route => route.request().method() === "POST" ? route.fulfill({ json: { metadata, data: [] } }) : route.fallback());
 });
 
 test("home suggestions draw local molecules, preserve failed values, and select by keyboard", async ({ page }) => {

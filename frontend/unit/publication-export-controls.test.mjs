@@ -11,7 +11,10 @@ const server = await createServer({ root: fileURLToPath(new URL("..", import.met
     if (id === "virtual:export-hooks") return "\0export-hooks";
     if (importer?.endsWith("/Admin/PublicationMainExport.tsx") && id === "../shared/api") return "\0export-api";
   }, load(id) {
-    if (id === "\0export-api") return `export const api = { get: (...args) => globalThis.__exportAPI(...args) }; export const getToken = () => 'token';`;
+    if (id === "\0export-api") return `export const api = {
+      get: (...args) => globalThis.__exportAPI(...args),
+      post: (path, body, options) => globalThis.__exportAPI(path, { ...options, params: { ...options?.params, q: body.q } }),
+    }; export const getToken = () => 'token';`;
     if (id === "\0export-hooks") return `export const useState = (...args) => globalThis.__exportHooks.useState(...args); export const useEffect = (...args) => globalThis.__exportHooks.useEffect(...args); export const useRef = (...args) => globalThis.__exportHooks.useRef(...args); export const useCallback = (fn) => fn;`;
   } }],
 });

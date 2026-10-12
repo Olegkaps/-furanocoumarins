@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { isSearchResponse } from "./search-request";
 
 test("real indexed database supports fuzzy text, publication text and native substructure matching", async ({
   page,
@@ -67,7 +68,7 @@ test("workbook data: six-member skeleton searches full observations; eight-membe
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
   await page.screenshot({ path: test.info().outputPath("search-mobile.png"), fullPage: true });
-  const results = page.waitForResponse(response => new URL(response.url()).pathname === "/search" && new URL(response.url()).searchParams.has("q"));
+  const results = page.waitForResponse(response => isSearchResponse(response, query => query !== ""));
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const response = await results;
   expect(response.ok()).toBeTruthy();
@@ -78,7 +79,7 @@ test("workbook data: six-member skeleton searches full observations; eight-membe
   const queryInput = page.getByRole("combobox", { name: "Search query", exact: true });
   const query = await queryInput.inputValue();
   await queryInput.fill(query.replace("C1CCCCC1", "C1CCCCCCC1"));
-  const empty = page.waitForResponse(response => new URL(response.url()).pathname === "/search" && new URL(response.url()).searchParams.get("q")?.includes("C1CCCCCCC1") === true);
+  const empty = page.waitForResponse(response => isSearchResponse(response, query => query.includes("C1CCCCCCC1")));
   await queryInput.press("Enter");
   expect((await (await empty).json()).data).toHaveLength(0);
   await expect(page.getByText("No data for given request", { exact: true })).toBeVisible();

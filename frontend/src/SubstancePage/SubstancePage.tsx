@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { postSearch } from "../shared/searchTransport";
 import FullNavigation from "../FullNavigation/FullNavigation";
 import { useEditablePage } from "../features/editable-page/useEditablePage";
 import { EditablePageContent } from "../features/editable-page/EditablePageContent";
@@ -149,7 +150,7 @@ export default function SubstancePage() {
     void api.get<MetadataResponse>("/metadata", { signal: controller.signal, params: { entity_page: Date.now() } }).then(async ({ data }) => {
       const smilesColumn = data.metadata.find(column => /(?:^|\s)SMILES(?:\s|$)/.test(column.type))?.column;
       if (!smilesColumn) return null;
-      const joined = await fetchEntityPageDetails(data, "chemical", smilesColumn, smiles, controller.signal, async (params, signal) => (await api.get<SearchResponse>("/search", { params: { ...params, entity_page: data.timestamp }, signal })).data);
+      const joined = await fetchEntityPageDetails(data, "chemical", smilesColumn, smiles, controller.signal, async (params, signal) => (await postSearch<SearchResponse>(params.q, { params: { ...params, q: undefined, entity_page: data.timestamp }, signal })).data);
       if (joined || controller.signal.aborted) return joined;
       if (source) return sourceEntityPageDetails(source, "chemical");
       const record = await api.get<SourceEntityRecord>("/catalog/chemicals/record", { params: { column: smilesColumn, value: smiles }, signal: controller.signal });

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { postSearch } from "../shared/searchTransport";
 import FullNavigation from "../FullNavigation/FullNavigation";
 import { EditablePageContent } from "../features/editable-page/EditablePageContent";
 import { useEditablePage } from "../features/editable-page/useEditablePage";
@@ -84,7 +85,7 @@ export default function TaxonPage() {
     // Do not reuse metadata or projections from the table that was active
     // before this page was opened; page fields are dataset-versioned.
     void api.get<MetadataResponse>("/metadata", { signal: controller.signal, params: { entity_page: Date.now() } }).then(async ({ data }) => {
-      const joined = await fetchEntityPageDetails(data, "species", taxon.query_column!, name, controller.signal, async (params, signal) => (await api.get<SearchResponse>("/search", { params: { ...params, entity_page: data.timestamp }, signal })).data);
+      const joined = await fetchEntityPageDetails(data, "species", taxon.query_column!, name, controller.signal, async (params, signal) => (await postSearch<SearchResponse>(params.q, { params: { ...params, q: undefined, entity_page: data.timestamp }, signal })).data);
       if (joined || controller.signal.aborted) return joined;
       if (source) return sourceEntityPageDetails(source, "species");
       const record = await api.get<SourceEntityRecord>("/catalog/species/record", { params: { column: taxon.query_column, value: name }, signal: controller.signal });

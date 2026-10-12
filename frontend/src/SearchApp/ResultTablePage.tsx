@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
 import { isEmpty } from "../shared/api";
 import FullNavigation from "../FullNavigation/FullNavigation";
 import { SearchLine, EmptyResponse, SearchLink } from "./SearchLine";
@@ -13,12 +12,13 @@ import { useCompareSeries } from "./QueryCompareBar";
 import { PageTour } from "../shared/tour/PageTour";
 import { canShowPhylogeneticTree } from "./treeTaxonomy";
 import { inspectComparePayloads } from "../shared/schemaGuard";
+import { useWorkspaceSearchParams } from "./SavedSearchWorkspace";
 
 export function AppResultTable() {
-  const [searchParams] = useSearchParams();
+  const [searchParams] = useWorkspaceSearchParams();
   const primaryQuery = searchParams.get("query") ?? "";
   const { series, colorsByQuery, primaryRaw, hiddenQueries, minusQueries, loading } =
-    useCompareSeries(primaryQuery);
+    useCompareSeries(primaryQuery, searchParams);
   const compareIssue = inspectComparePayloads(series.map(item => item.response));
   const { minusResponses, plusSeries } = useMemo(
     () => compareIssue ? { minusResponses: [], plusSeries: [] } : subtractMinusFromCompareSeries(series, hiddenQueries),

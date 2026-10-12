@@ -166,6 +166,9 @@ func TestProductionAuthDeploymentContract(t *testing.T) {
 	require.Contains(t, nginxConfig, "resolver 127.0.0.11")
 	require.Contains(t, nginxConfig, "set $backend_upstream http://go-auth:80")
 	require.Contains(t, nginxConfig, "error_log /dev/stderr")
+	require.Contains(t, nginxConfig, "location ~* ^/saved-searches/?$")
+	require.Contains(t, nginxConfig, `limit_req_zone "$binary_remote_addr:$http_x_forwarded_for" zone=saved_search_writes:10m rate=2r/s`)
+	require.Contains(t, nginxConfig, "limit_req zone=saved_search_writes burst=30 nodelay")
 
 	for _, secret := range []string{
 		"auth_database_url",

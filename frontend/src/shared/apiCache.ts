@@ -1,6 +1,7 @@
 import type { AxiosRequestConfig, AxiosResponse } from "axios";
 import config from "../config";
 import { api } from "./api";
+import { postSearch } from "./searchTransport";
 
 const LS_PREFIX = "fuco-api-cache:v2:";
 const IDB_NAME = "fuco-api-cache";
@@ -407,7 +408,7 @@ function isNonEmptyArticle(data: unknown): boolean {
 }
 
 /**
- * Cached /search by the raw query string.
+ * Cached POST /search by the raw query string.
  * Persists in IndexedDB (localStorage only mirrors small entries).
  */
 export async function cachedSearch(query: string): Promise<AxiosResponse> {
@@ -422,8 +423,7 @@ export async function cachedSearch(query: string): Promise<AxiosResponse> {
   const existing = inflight.get(inflightKey);
   if (existing) return existing;
 
-  const request = api
-    .get("/search", { params: { q: query } })
+  const request = postSearch(query)
     .then(async (response) => {
       if (response.status === 200 && isNonEmptySearch(response.data)) {
         await writeEntry(id, cacheKey, response.data);

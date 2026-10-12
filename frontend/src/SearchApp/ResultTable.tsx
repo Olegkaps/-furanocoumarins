@@ -21,6 +21,7 @@ import { EntityDetailTable } from "./EntityDetailTable";
 import DataRows from "./RowsData";
 import { type CountMode } from "./PhylogeneticTree";
 import { InfoTip } from "../shared/ui/InfoTip";
+import { useSavedSearchWorkspace } from "./SavedSearchWorkspace";
 import { substancePagePath } from "../shared/substanceUrl";
 import { taxonPath, type TaxonLink } from "../TaxonPage/taxonPage";
 import { QueryCompareBar, type CompareSeries } from "./QueryCompareBar";
@@ -1587,26 +1588,37 @@ function ResultTableWrapper({
 
   const location = useLocation();
   const navigate = useNavigate();
+  const savedWorkspace = useSavedSearchWorkspace();
+  const workspaceParams = savedWorkspace?.params ?? new URLSearchParams(location.search);
   // Keep panel choices on this history entry so Back restores the workspace.
   const saved = location.state?.resultTable;
-  const identityParam = new URLSearchParams(location.search).get("chemical_identity");
+  const identityParam = workspaceParams.get("chemical_identity");
   const chemicalIdentityMode: "planar" | "all" = identityParam === "all" ? "all" : identityParam === "planar" ? "planar" : saved?.chemicalIdentityMode ?? "planar";
   const grouping = useMemo(() => chemicalIdentityMode === "all" ? { ...planarGrouping, chemical: false, chemicalOriginal: true } : planarGrouping, [chemicalIdentityMode, planarGrouping]);
   const allSpecies = useMemo(() => [...entityValues([{ rows }], "specie", "", grouping)], [rows, grouping]);
   const allChemicals = useMemo(() => [...entityValues([{ rows }], "chemical", "", grouping)], [rows, grouping]);
-  const countMode: CountMode = saved?.countMode ?? "chemicals";
+  const countParam = workspaceParams.get("count");
+  const countMode: CountMode = countParam === "chemicals" || countParam === "articles" || countParam === "all"
+    ? countParam
+    : saved?.countMode ?? "chemicals";
   const currentSpecie: string = saved?.currentSpecie ?? (allSpecies.length === 1 && rows.every(row => groupValue(row, "specie", grouping)) ? allSpecies[0] : "");
   const currentChemical: string = saved?.currentChemical ?? (allChemicals.length === 1 && rows.every(row => groupValue(row, "chemical", grouping)) ? allChemicals[0] : "");
   const updateWorkspace = useCallback((changes: {
     countMode?: CountMode; currentSpecie?: string; currentChemical?: string; chemicalIdentityMode?: "planar" | "all";
   }) => {
-    const params = new URLSearchParams(location.search);
+    const params = new URLSearchParams(workspaceParams);
+    if (changes.countMode) params.set("count", changes.countMode);
     if (changes.chemicalIdentityMode) params.set("chemical_identity", changes.chemicalIdentityMode);
-    void navigate({ ...location, search: params.toString() }, {
+    const options = {
       replace: true,
       state: { ...location.state, resultTable: { countMode, currentSpecie, currentChemical, chemicalIdentityMode, ...changes } },
-    });
-  }, [navigate, location, countMode, currentSpecie, currentChemical, chemicalIdentityMode]);
+    };
+    if (savedWorkspace && (changes.countMode || changes.chemicalIdentityMode)) {
+      savedWorkspace.setParams(params, options);
+    } else {
+      void navigate({ ...location, search: savedWorkspace ? location.search : params.toString() }, options);
+    }
+  }, [savedWorkspace, navigate, workspaceParams, location, countMode, currentSpecie, currentChemical, chemicalIdentityMode]);
   const setCountMode = useCallback((value: CountMode) => updateWorkspace({ countMode: value }), [updateWorkspace]);
   const setCurrentSpecie = useCallback((value: string) => updateWorkspace({ currentSpecie: value }), [updateWorkspace]);
   const setCurrentChemical = useCallback((value: string) => updateWorkspace({ currentChemical: value }), [updateWorkspace]);

@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { mockSavedSearches } from "./search-request";
 
 for (const type of ["search set chemical", "search set[obsolete stale] chemical"]) {
   test(`set values come from the backend on home and results: ${type}`, async ({ page }) => {
+    await mockSavedSearches(page);
     const metadata = [{ column: "radicals", show_name: "Chemical radicals", type }];
     const member = "O'Brien, methyl";
     let unavailable = false;
@@ -9,7 +11,7 @@ for (const type of ["search set chemical", "search set[obsolete stale] chemical"
       for (const p of ["search", "table"]) localStorage.setItem(`fuco-tour:v1:${p}`, "done");
     });
     await page.route("**/metadata", route => route.fulfill({ json: { metadata } }));
-    await page.route("**/search?*", route => route.fulfill({ json: { metadata, data: [] } }));
+    await page.route("**/search*", route => route.request().method() === "POST" ? route.fulfill({ json: { metadata, data: [] } }) : route.fallback());
     await page.route("**/autocomplete?*", route => route.fulfill({ json: {
       suggestions: [{ column: "radicals", show_name: "Chemical radicals", value: member }],
     } }));
@@ -26,8 +28,8 @@ for (const type of ["search set chemical", "search set[obsolete stale] chemical"
     await expect(option).toContainText("Chemical radicals");
     await option.click();
     await page.getByRole("button", { name: "Search", exact: true }).click();
-    expect(new URL(page.url()).searchParams.get("query")).toBe("radicals CONTAINS 'O''Brien, methyl'");
     const input = page.getByRole("combobox", { name: "Search query", exact: true });
+    await expect(input).toHaveValue("radicals CONTAINS 'O''Brien, methyl'");
     await input.fill("radicals ");
     await expect(page.getByRole("option")).toHaveCount(1);
     await page.getByRole("option", { name: "CONTAINS", exact: true }).click();

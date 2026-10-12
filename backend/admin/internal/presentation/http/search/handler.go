@@ -4,6 +4,7 @@ import (
 	"admin/internal/autocomplete"
 	"admin/internal/chemistry"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 
 	"admin/internal/app"
 	domainsearch "admin/internal/domain/search"
+	"admin/internal/pkg/searchquery"
 	"admin/internal/presentation/http/deps"
 	"admin/internal/presentation/http/response"
 )
@@ -28,6 +30,10 @@ func NewHandler(container *app.Container) *Handler {
 
 type AutocompleteResponse struct {
 	Values []string `json:"values" example:"Angelica archangelica,Angelica dahurica"`
+}
+
+type SearchRequest struct {
+	Query string `json:"q"`
 }
 
 // Swagger aliases for generated docs.
@@ -48,11 +54,28 @@ type (
 // @Failure      400,500 {object} response.ErrorResponse
 // @Router       /search [get]
 func (h *Handler) SearchMainApp(c *fiber.Ctx) error {
+	return h.searchMainApp(c, c.Query("q"))
+}
+
+// SearchMainAppPost accepts the same search through a bounded JSON body so
+// large expressions do not depend on an intermediary's request-line limit.
+func (h *Handler) SearchMainAppPost(c *fiber.Ctx) error {
+	if len(c.Body()) > searchquery.MaxBytes*8 {
+		return c.Status(fiber.StatusRequestEntityTooLarge).JSON(response.ErrorResponse{Error: "search body is too large"})
+	}
+	var request SearchRequest
+	if err := json.Unmarshal(c.Body(), &request); err != nil {
+		return response.Resp400(c, err)
+	}
+	return h.searchMainApp(c, request.Query)
+}
+
+func (h *Handler) searchMainApp(c *fiber.Ctx, query string) error {
 	columns, limit, err := projectionOptions(c)
 	if err != nil {
 		return response.Resp400(c, err)
 	}
-	result, err := h.Container.Search.Search(c, c.Query("q"))
+	result, err := h.Container.Search.Search(c, query)
 	if err != nil {
 		return searchError(c, err)
 	}
