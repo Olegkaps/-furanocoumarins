@@ -31,7 +31,7 @@ for (const full of [true, false]) {
     });
     await page.goto("/search");
     await page.getByText("Choose columns (3)", { exact: true }).click();
-    await page.getByRole("button", { name: "Clear columns", exact: true }).click();
+    await page.getByRole("checkbox", { name: "All", exact: true }).uncheck();
     await page.locator("summary").filter({ hasText: /^Species / }).click();
     await page.getByRole("checkbox", { name: full ? "genus + species" : "Genus", exact: true }).check();
     const input = page.getByRole("combobox");
@@ -48,7 +48,7 @@ test("typed full name works without choosing a suggestion", async ({ page }) => 
   await page.route("**/autocomplete?*", route => route.fulfill({ json: { suggestions: [] } }));
   await page.goto("/search");
   await page.getByText("Choose columns (3)", { exact: true }).click();
-  await page.getByRole("button", { name: "Clear columns", exact: true }).click();
+  await page.getByRole("checkbox", { name: "All", exact: true }).uncheck();
   await page.locator("summary").filter({ hasText: /^Species / }).click();
   await page.getByRole("checkbox", { name: "genus + species", exact: true }).check();
   await page.getByRole("combobox").fill("Angelica archangelica");
@@ -114,10 +114,10 @@ test(`selected values and remaining input combine with ${operator}`, async ({ pa
   if (operator === "OR") await page.getByRole("radio", { name: "Any (OR)", exact: true }).check();
   await expect(selected.locator("strong")).toHaveText([`${operator} `, `${operator} `]);
   await page.locator("summary").filter({ hasText: /^Choose columns/ }).click();
-  await page.getByRole("button", { name: "Clear columns", exact: true }).click();
+  await page.getByRole("checkbox", { name: "All", exact: true }).uncheck();
   await page.locator("summary").filter({ hasText: /^Species / }).click();
   await page.getByRole("checkbox", { name: "Genus", exact: true }).check();
-  await page.getByRole("checkbox", { name: "Species", exact: true }).check();
+  await page.locator(".unified-search__column-grid").getByRole("checkbox", { name: "Species", exact: true }).check();
   await input.fill("Ruta");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Search query", exact: true })).toHaveValue(

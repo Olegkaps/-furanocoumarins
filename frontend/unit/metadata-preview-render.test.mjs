@@ -52,7 +52,9 @@ test("search preview renders the public search form with safe local examples", (
   assert.match(html, /Choose columns \(3\)/);
   assert.match(html, /SMILES substructure/);
   assert.match(html, /data-tour="search-submit"/);
-  assert.match(html, /type="checkbox" aria-label="Species"/);
+  assert.match(html, /type="checkbox" aria-label="Species columns"/);
+  assert.match(html, /type="checkbox" aria-label="Chemicals columns"/);
+  assert.match(html, /type="checkbox" aria-label="Publications columns"/);
   assert.match(html, /type="checkbox" aria-label="Chemical"/);
   assert.match(html, /type="checkbox" aria-label="citation"/);
   assert.doesNotMatch(html, /type="checkbox" aria-label="smiles"/);

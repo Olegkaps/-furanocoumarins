@@ -5,6 +5,7 @@ const metadata = [
   { column: "species", name: "Species name", type: "search specie" },
   { column: "family", name: "Family", type: "specie clas[7]" },
   { column: "name", name: "Chemical name", type: "search chemical" },
+  { column: "formula", name: "Formula", type: "search chemical" },
   { column: "smiles", name: "Structure", type: "chemical SMILES" },
   { column: "ref", name: "Publication", type: "search set ref[]" },
 ];
@@ -52,23 +53,30 @@ test("one input, fuzzy ranked values, column labels, grouped filters and exact c
     page.getByRole("list", { name: "Search conditions" }),
   ).toContainText("Psoralen");
   await page.getByText(/Choose columns/).click();
-  await expect(page.getByRole("checkbox", { name: "Species name", exact: true })).toBeHidden();
+  await expect(page.getByRole("checkbox", { name: "Species columns", exact: true })).toBeVisible();
   await expect(page.getByText("Family", { exact: true })).toHaveCount(0);
+  await page
+    .getByRole("checkbox", { name: "All", exact: true })
+    .uncheck();
+  await page.getByRole("checkbox", { name: "Chemicals columns", exact: true }).check();
+  await expect(page.getByRole("checkbox", { name: "All", exact: true })).not.toBeChecked();
+  expect(await page.getByRole("checkbox", { name: "All", exact: true }).evaluate((element: HTMLInputElement) => element.indeterminate)).toBe(true);
   await page.locator("summary").filter({ hasText: "Chemicals" }).click();
-  await page
-    .getByRole("button", { name: "Clear columns", exact: true })
-    .click();
-  await page
-    .getByRole("checkbox", { name: "Chemical name", exact: true })
-    .check();
+  const chemicalColumn = page.getByRole("checkbox", { name: "Chemical name", exact: true });
+  await expect(chemicalColumn).toBeChecked();
+  await chemicalColumn.uncheck();
+  await expect(page.locator("summary").filter({ hasText: "Chemicals" }).getByRole("checkbox")).not.toBeChecked();
+  expect(await page.locator("summary").filter({ hasText: "Chemicals" }).getByRole("checkbox").evaluate((element: HTMLInputElement) => element.indeterminate)).toBe(true);
+  expect(await page.getByRole("checkbox", { name: "All", exact: true }).evaluate((element: HTMLInputElement) => element.indeterminate)).toBe(true);
+  await chemicalColumn.check();
+  await page.getByRole("checkbox", { name: "Formula", exact: true }).uncheck();
   await input.fill("psor");
   await expect(page.getByRole("option")).toHaveCount(1);
   expect(requests.at(-1)?.searchParams.get("columns")).toBe("name");
   await input.fill("");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page).toHaveURL(
-    /query=name\+%3D\+%27Psoralen%27|query=name%20%3D%20%27Psoralen%27/,
-  );
+  await expect(page).toHaveURL(/\/table\?s=test-1$/);
+  await expect(page.getByRole("combobox", { name: "Search query", exact: true })).toHaveValue("name = 'Psoralen'");
 });
 test("stale responses and Escape never replace current suggestions", async ({
   page,

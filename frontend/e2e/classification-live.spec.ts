@@ -8,7 +8,7 @@ test("workbook combined fuzzy name selects matching observations", async ({ page
   });
   await page.goto("/search");
   await page.locator("summary").filter({ hasText: /^Choose columns/ }).click();
-  await page.getByRole("button", { name: "Clear columns", exact: true }).click();
+  await page.getByRole("checkbox", { name: "All", exact: true }).uncheck();
   await page.locator("summary").filter({ hasText: /^Species / }).click();
   await page.getByRole("checkbox", { name: "genus + species", exact: true }).check();
   await page.getByRole("combobox").fill("angelca archang");
@@ -37,7 +37,7 @@ test(`Heracleum selections honor ${operator} against actual observations`, async
   });
   await page.goto("/search");
   await page.locator("summary").filter({ hasText: /^Choose columns/ }).click();
-  await page.getByRole("button", { name: "Clear columns", exact: true }).click();
+  await page.getByRole("checkbox", { name: "All", exact: true }).uncheck();
   await page.locator("summary").filter({ hasText: /^Species / }).click();
   await page.getByRole("checkbox", { name: "genus + species", exact: true }).check();
   const input = page.getByRole("combobox");

@@ -63,6 +63,7 @@ export type SearchFormProps = {
   submitting?: boolean;
 };
 const suggestionKey = (s: SearchSuggestion) => JSON.stringify([s.column, s.value, s.conditions]);
+const searchGroups = ["Species", "Chemicals", "Publications", "Other columns"] as const;
 const label = (column: SearchColumn) =>
   column.show_name || column.name || column.column;
 function group(column: SearchColumn) {
@@ -115,6 +116,10 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(-1);
   const [error, setError] = useState("");
+  const textColumns = useMemo(
+    () => columns.filter(c => !hasMetadataTypeToken(c.type, "SMILES")),
+    [columns],
+  );
   const selectedColumns = useMemo(
     () =>
       columns.filter(
@@ -126,6 +131,13 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
       ),
     [columns, filter, structure],
   );
+  const selectedTextColumnNames = useMemo(
+    () => new Set(selectedColumns.map(column => column.column)),
+    [selectedColumns],
+  );
+  const setTextColumnSelection = (selected: Set<string>) => {
+    setFilter(selected.size === textColumns.length ? null : [...selected]);
+  };
   const requestKey = JSON.stringify([
     value.trim(),
     selectedColumns.map((c) => c.column),
@@ -413,67 +425,68 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
         )}
         {!structure && <details data-tour="search-section-species">
           <summary>Choose columns ({selectedColumns.length})</summary>
-          <button type="button" onClick={() => setFilter(null)}>
-            All columns
-          </button>
-          <button type="button" onClick={() => setFilter([])}>
-            Clear columns
-          </button>
-          {["Species", "Chemicals", "Publications", "Other columns"].map(
-            (name) => {
-              const members = columns.filter(
-                (c) =>
-                  group(c) === name &&
-                  (structure
-                    ? hasMetadataTypeToken(c.type, "SMILES")
-                    : !hasMetadataTypeToken(c.type, "SMILES")),
-              );
+          <label className="unified-search__all-columns">
+            <input
+              type="checkbox"
+              checked={selectedTextColumnNames.size === textColumns.length}
+              ref={element => {
+                if (element) element.indeterminate = selectedTextColumnNames.size > 0 && selectedTextColumnNames.size < textColumns.length;
+              }}
+              onChange={event => setFilter(event.target.checked ? null : [])}
+            />
+            All
+          </label>
+          {searchGroups.map(
+            (name, groupIndex) => {
+              const members = textColumns.filter(c => group(c) === name);
+              const selectedMemberCount = members.filter(c => selectedTextColumnNames.has(c.column)).length;
               return (
                 members.length > 0 && (
                   <details className="unified-search__group" key={name}>
-                    <summary>{name} <small>{members.filter(c => selectedColumns.some(s => s.column === c.column)).length}/{members.length}</small></summary>
-                    <div className="unified-search__column-grid">
-                    {members.map((c) => (
-                      <div key={c.column}>
-                        {columnLabel ? <>
-                          <input
-                          type="checkbox"
-                          aria-label={label(c)}
-                          aria-describedby={c.column === classificationColumn ? `${id}-generated-classification` : undefined}
-                          checked={selectedColumns.some(
-                            (s) => s.column === c.column,
-                          )}
-                          onChange={(e) =>
-                            setFilter(
-                              e.target.checked
-                                ? [
-                                    ...selectedColumns.map((s) => s.column),
-                                    c.column,
-                                  ]
-                                : selectedColumns
-                                    .filter((s) => s.column !== c.column)
-                                    .map((s) => s.column),
-                            )
+                    <summary>
+                      <input
+                        type="checkbox"
+                        aria-label={`${name} columns`}
+                        checked={selectedMemberCount === members.length}
+                        ref={element => {
+                          if (element) element.indeterminate = selectedMemberCount > 0 && selectedMemberCount < members.length;
+                        }}
+                        onClick={event => event.stopPropagation()}
+                        onChange={event => {
+                          const next = new Set(selectedTextColumnNames);
+                          for (const member of members) {
+                            if (event.target.checked) next.add(member.column);
+                            else next.delete(member.column);
                           }
+                          setTextColumnSelection(next);
+                        }}
+                      />
+                      <span>{name} <small>{selectedMemberCount}/{members.length}</small></span>
+                    </summary>
+                    <div className="unified-search__column-grid">
+                    {members.map((c, index) => {
+                      const controlId = `${id}-column-${groupIndex}-${index}`;
+                      const columnName = label(c);
+                      return <div key={c.column}>
+                        <input
+                          id={controlId}
+                          type="checkbox"
+                          aria-label={columnName}
+                          aria-describedby={c.column === classificationColumn ? `${id}-generated-classification` : undefined}
+                          checked={selectedTextColumnNames.has(c.column)}
+                          onChange={event => {
+                            const next = new Set(selectedTextColumnNames);
+                            if (event.target.checked) next.add(c.column);
+                            else next.delete(c.column);
+                            setTextColumnSelection(next);
+                          }}
                         />
-                          <span>{columnLabel(c, label(c))}{c.column === classificationColumn && <ClassificationAutocompleteNote id={`${id}-generated-classification`} />}</span>
-                        </> : <label>
-                          <input
-                            type="checkbox"
-                            aria-label={c.column === classificationColumn ? label(c) : undefined}
-                            aria-describedby={c.column === classificationColumn ? `${id}-generated-classification` : undefined}
-                            checked={selectedColumns.some((s) => s.column === c.column)}
-                            onChange={(e) => setFilter(
-                              e.target.checked
-                                ? [...selectedColumns.map((s) => s.column), c.column]
-                                : selectedColumns.filter((s) => s.column !== c.column).map((s) => s.column),
-                            )}
-                          />
-                          <span>{label(c)}{c.column === classificationColumn && <ClassificationAutocompleteNote id={`${id}-generated-classification`} />}</span>
-                        </label>}
+                        {columnLabel
+                          ? <span>{columnLabel(c, columnName)}{c.column === classificationColumn && <ClassificationAutocompleteNote id={`${id}-generated-classification`} />}</span>
+                          : <label htmlFor={controlId}><span>{columnName}{c.column === classificationColumn && <ClassificationAutocompleteNote id={`${id}-generated-classification`} />}</span></label>}
                         {columnAction?.(c)}
-                      </div>
-                    ))}
+                      </div>;
+                    })}
                     </div>
                   </details>
                 )
