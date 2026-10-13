@@ -70,6 +70,54 @@ func sourceWorkbook(t *testing.T) *excelize.File {
 	return f
 }
 
+func TestImportMaterializesOriginalClassificationFallbacksBeforePersistence(t *testing.T) {
+	f := sourceWorkbook(t)
+	defer f.Close()
+	for index, row := range [][]any{
+		{"classification", "species_original", "clas[0]", "", "Original species"},
+		{"classification", "genus_original", "clas[1][original]", "", "Original genus"},
+		{"classification", "species_accepted", "clas[0][powo]", "", "Accepted species"},
+		{"classification", "genus_accepted", "clas[1][powo]", "", "Accepted genus"},
+	} {
+		cell, err := excelize.CoordinatesToCellName(1, 15+index)
+		require.NoError(t, err)
+		require.NoError(t, f.SetSheetRow("meta", cell, &row))
+	}
+	require.NoError(t, f.SetSheetRow("species", "A1", &[]any{
+		"species_id", "species_name", "species_original", "genus_original", "species_accepted", "genus_accepted",
+	}))
+	require.NoError(t, f.SetSheetRow("species", "A2", &[]any{"sp-1", "original row", "monnieri", "Cnidium", "", ""}))
+	require.NoError(t, f.SetSheetRow("species", "A3", &[]any{"sp-unused", "accepted row", "monnieri", "Cnidium", "officinale", "Ligusticum"}))
+
+	imp := &sourceCapture{}
+	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "classification-defaults", logging.Nop{})
+	require.NoError(t, err)
+
+	species := imp.batches[imp.table.TableSpecies]
+	require.Len(t, species.rows, 2)
+	values := func(columns []string, row []any) map[string]any {
+		result := make(map[string]any, len(columns))
+		for index, definition := range columns {
+			result[strings.Fields(definition)[0]] = row[index]
+		}
+		return result
+	}
+	byName := map[string]map[string]any{}
+	for _, row := range species.rows {
+		item := values(species.columns, row)
+		byName[item["species_name"].(string)] = item
+	}
+	require.Equal(t, "monnieri", byName["original row"]["species_accepted"])
+	require.Equal(t, "Cnidium", byName["original row"]["genus_accepted"])
+	require.Equal(t, "officinale", byName["accepted row"]["species_accepted"])
+	require.Equal(t, "Ligusticum", byName["accepted row"]["genus_accepted"])
+
+	require.Len(t, imp.dataBatchRows, 1)
+	joined := values(imp.dataBatchCols, imp.dataBatchRows[0])
+	require.Equal(t, "monnieri", joined["species_accepted"])
+	require.Equal(t, "Cnidium", joined["genus_accepted"])
+}
+
 func TestImportKeylessObservationsPreserveDuplicateRowsAndSourceIdentity(t *testing.T) {
 	f := sourceWorkbook(t)
 	defer f.Close()

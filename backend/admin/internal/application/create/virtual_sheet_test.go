@@ -171,6 +171,50 @@ func TestVirtualSheetPostprocessDefaultColumnPositive(t *testing.T) {
 	assert.Equal(t, "alice", sheet.Rows["k1"][1])
 }
 
+func TestVirtualSheetPostprocessDefaultsAlternateClassificationToOriginalRank(t *testing.T) {
+	sheet := appcreate.NewVirtualSheet()
+	sheet.ColumnNames = []string{"species_original", "genus_original", "species_accepted", "genus_accepted", "family_accepted"}
+	sheet.ColumnTypes = []string{"clas[0]", "clas[01][original]", "clas[0][powo]", "clas[1][powo]", "clas[4][powo]"}
+	sheet.Rows = map[string][]any{
+		"defaulted": {"monnieri", "Cnidium", "\t", "  ", ""},
+		"explicit":  {"monnieri", "Cnidium", "officinale", "Ligusticum", "Apiaceae"},
+	}
+
+	require.NoError(t, sheet.Postprocess())
+	assert.Equal(t, []any{"monnieri", "Cnidium", "monnieri", "Cnidium", " "}, sheet.Rows["defaulted"])
+	assert.Equal(t, []any{"monnieri", "Cnidium", "officinale", "Ligusticum", "Apiaceae"}, sheet.Rows["explicit"])
+}
+
+func TestVirtualSheetPostprocessDoesNotGuessAmbiguousOriginalClassification(t *testing.T) {
+	sheet := appcreate.NewVirtualSheet()
+	sheet.ColumnNames = []string{"species_original", "species_default", "species_accepted"}
+	sheet.ColumnTypes = []string{"clas[0]", "clas[0][default]", "clas[0][powo]"}
+	sheet.Rows = map[string][]any{"row": {"one", "two", ""}}
+
+	require.NoError(t, sheet.Postprocess())
+	assert.Equal(t, " ", sheet.Rows["row"][2])
+}
+
+func TestVirtualSheetPostprocessKeepsExplicitDefaultOnOriginalClassification(t *testing.T) {
+	sheet := appcreate.NewVirtualSheet()
+	sheet.ColumnNames = []string{"species_original", "species_accepted"}
+	sheet.ColumnTypes = []string{"default[species_accepted] clas[0]", "clas[0][powo]"}
+	sheet.Rows = map[string][]any{"row": {"", "officinale"}}
+
+	require.NoError(t, sheet.Postprocess())
+	assert.Equal(t, []any{"officinale", "officinale"}, sheet.Rows["row"])
+}
+
+func TestVirtualSheetPostprocessKeepsClassificationFallbackDefaultChain(t *testing.T) {
+	sheet := appcreate.NewVirtualSheet()
+	sheet.ColumnNames = []string{"canonical_species", "species_original", "species_accepted"}
+	sheet.ColumnTypes = []string{"", "default[canonical_species] clas[0]", "clas[0][powo]"}
+	sheet.Rows = map[string][]any{"row": {"monnieri", "", ""}}
+
+	require.NoError(t, sheet.Postprocess())
+	assert.Equal(t, []any{"monnieri", "monnieri", "monnieri"}, sheet.Rows["row"])
+}
+
 func TestVirtualSheetPostprocessEmptyTextBecomesSpace(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"name", "note"}

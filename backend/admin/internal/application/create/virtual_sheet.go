@@ -341,6 +341,39 @@ func (v_sheet *VirtualSheet) Postprocess() error {
 
 		defaultSources[i] = default_ind
 	}
+	// Alternate classification sources inherit the unique original value at the
+	// same rank. The public taxonomy UI already uses this fallback when a source
+	// omits a rank; materialize it here so search, counts, and persisted source
+	// rows all observe the same taxonomy. Explicit defaults remain authoritative.
+	for column, parsedType := range parsedTypes {
+		if !parsedType.hasClassification || parsedType.hasDefaultColumn || isOriginalClassificationTag(parsedType.classificationTag) {
+			continue
+		}
+		original := -1
+		for candidate, candidateType := range parsedTypes {
+			if candidateType.hasClassification && strings.TrimLeft(candidateType.classificationLevel, "0") == strings.TrimLeft(parsedType.classificationLevel, "0") && isOriginalClassificationTag(candidateType.classificationTag) {
+				if original != -1 {
+					original = -1
+					break
+				}
+				original = candidate
+			}
+		}
+		if original != -1 {
+			dependency := original
+			for steps := 0; steps <= len(defaultSources) && dependency != column; steps++ {
+				next, ok := defaultSources[dependency]
+				if !ok {
+					break
+				}
+				dependency = next
+			}
+			if dependency == column {
+				continue
+			}
+			defaultSources[column] = original
+		}
+	}
 	// Resolve defaults in dependency order, including chains, independent of Go
 	// map iteration order. Cycles are invalid in both JSON and legacy workbooks.
 	defaultOrder := []int{}
@@ -376,7 +409,7 @@ func (v_sheet *VirtualSheet) Postprocess() error {
 		}
 		// default cols
 		for _, column := range defaultOrder {
-			if row[column] == "" {
+			if isBlankImportValue(row[column]) {
 				row[column] = row[defaultSources[column]]
 			}
 		}
@@ -431,4 +464,13 @@ func (v_sheet *VirtualSheet) Postprocess() error {
 
 	v_sheet.is_postprocessed = true
 	return nil
+}
+
+func isOriginalClassificationTag(tag string) bool {
+	return tag == "" || tag == "default" || tag == "original"
+}
+
+func isBlankImportValue(value any) bool {
+	text, ok := value.(string)
+	return ok && strings.TrimSpace(text) == ""
 }
