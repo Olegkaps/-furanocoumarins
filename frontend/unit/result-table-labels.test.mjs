@@ -1,5 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { defaultMetadataViews } from "../src/shared/metadataViews.mjs";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -74,13 +75,13 @@ test("disabled tree link has no navigation target while enabled link preserves q
 });
 
 const metadata = [
-  { column: "chemical_id", name: "Chemical ID", type: "table_chemical keycolumn", description: "" },
-  { column: "trivial_names", name: "Trivial names", type: "table_chemical", description: "" },
-  { column: "classification_id", name: "Species ID", type: "table_specie keycolumn", description: "" },
-  { column: "family", name: "Family", type: "table_specie clas[7]", description: "" },
-  { column: "genus", name: "Genus", type: "table_specie clas[1]", description: "" },
-  { column: "species", name: "Species", type: "table_specie clas[0]", description: "" },
-  { column: "referenceid", name: "Reference", type: "table_0 ref[]", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "chemical_id", name: "Chemical ID", type: "table_chemical keycolumn", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "trivial_names", name: "Trivial names", type: "table_chemical", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "classification_id", name: "Species ID", type: "table_specie keycolumn", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "family", name: "Family", type: "table_specie clas[7]", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "genus", name: "Genus", type: "table_specie clas[1]", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species", name: "Species", type: "table_specie clas[0]", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "referenceid", name: "Reference", type: "table_0 ref[]", description: "" },
 ];
 
 const data = [
@@ -133,13 +134,13 @@ test("results side lists display configured names instead of entity ids", () => 
 
 test("configured count keys group entity lists while retaining blank-key observations", () => {
   const countMetadata = [
-    { column: "chemical_id", name: "Chemical ID", type: "table_chemical keycolumn", description: "" },
-    { column: "chemical_name", name: "Chemical", type: "table_chemical list_name", description: "" },
-    { column: "species_id", name: "Species ID", type: "table_specie keycolumn", description: "" },
-    { column: "species", name: "Species", type: "table_specie clas[0]", description: "" },
-    { column: "accepted_name", name: "Accepted name", type: "invisible", description: "", entity_count_key: "species" },
-    { column: "chemical_family", name: "Chemical family", type: "invisible", description: "", entity_count_key: "chemical" },
-    { column: "referenceid", name: "Reference", type: "table_0 ref[]", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "chemical_id", name: "Chemical ID", type: "table_chemical keycolumn", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "chemical_name", name: "Chemical", type: "table_chemical list_name", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species_id", name: "Species ID", type: "table_specie keycolumn", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species", name: "Species", type: "table_specie clas[0]", description: "" },
+    { ...defaultMetadataViews(), hidden: true, show_in_results: { apply: false, order: 1 }, column: "accepted_name", name: "Accepted name", type: "invisible", description: "", entity_count_key: "species" },
+    { ...defaultMetadataViews(), hidden: true, show_in_results: { apply: false, order: 1 }, column: "chemical_family", name: "Chemical family", type: "invisible", description: "", entity_count_key: "chemical" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "referenceid", name: "Reference", type: "table_0 ref[]", description: "" },
   ];
   const countData = [
     { chemical_id: "c1", chemical_name: "One", chemical_family: "A,B", species_id: "s1", species: "one", accepted_name: "A,B", referenceid: "r1" },
@@ -184,12 +185,12 @@ test("configured count keys group entity lists while retaining blank-key observa
 
 test("count-key selection uses the unjoined representative and unions member publications across comparisons", () => {
   const groupedMetadata = [
-    { column: "chemical_id", name: "Source ID", type: "table_chemical keycolumn", description: "" },
-    { column: "names", name: "Names", type: "table_chemical list_name", description: "" },
-    { column: "smiles", name: "SMILES", type: "table_chemical SMILES", description: "" },
-    { column: "planar_pubchemcid", name: "Planar CID", type: "invisible", entity_count_key: "chemical", description: "" },
-    { column: "species_id", name: "Species ID", type: "table_specie keycolumn", description: "" },
-    { column: "referenceid", name: "Reference", type: "table_0 ref[]", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "chemical_id", name: "Source ID", type: "table_chemical keycolumn", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "names", name: "Names", type: "table_chemical list_name", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "smiles", name: "SMILES", type: "table_chemical SMILES", description: "" },
+    { ...defaultMetadataViews(), hidden: true, show_in_results: { apply: false, order: 1 }, column: "planar_pubchemcid", name: "Planar CID", type: "invisible", entity_count_key: "chemical", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species_id", name: "Species ID", type: "table_specie keycolumn", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "referenceid", name: "Reference", type: "table_0 ref[]", description: "" },
   ];
   const first = { chemical_id: "442104", names: "Isomer minus", smiles: "C@O", planar_pubchemcid: "150888", species_id: "s1", referenceid: "p1" };
   const second = { chemical_id: "92201", names: "Isomer plus", smiles: "C@@O", planar_pubchemcid: "150888", species_id: "s2", referenceid: "p2" };
@@ -249,10 +250,10 @@ test("count-key selection uses the unjoined representative and unions member pub
 
 test("filtered search copies cached rows and retains count metadata and representative enrichment", () => {
   const metadata = [
-    { column: "chemical_id", type: "chemical keycolumn invisible" },
-    { column: "planar_cid", type: "invisible", entity_count_key: "chemical" },
-    { column: "species", type: "specie clas[0]" },
-    { column: "species_powo", type: "specie clas[0][powo]" },
+    { ...defaultMetadataViews(), hidden: true, show_in_results: { apply: false, order: 1 }, column: "chemical_id", type: "chemical keycolumn invisible" },
+    { ...defaultMetadataViews(), hidden: true, show_in_results: { apply: false, order: 1 }, column: "planar_cid", type: "invisible", entity_count_key: "chemical" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species", type: "specie clas[0]" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species_powo", type: "specie clas[0][powo]" },
   ];
   const row = Object.freeze({ chemical_id: "one", planar_cid: "two", species: "original", species_powo: "NoValue" });
   const payload = { metadata, data: [row], timestamp: "now", entity_groups: { chemical: { items: [] } } };
@@ -266,11 +267,11 @@ test("filtered search copies cached rows and retains count metadata and represen
 
 test("case variants of missing count sentinels keep unrelated source records separate", () => {
   const columns = [
-    { column: "chemical_id", name: "ID", type: "table_chemical keycolumn", description: "" },
-    { column: "names", name: "Name", type: "table_chemical list_name", description: "" },
-    { column: "planar", name: "Planar", type: "invisible", entity_count_key: "chemical", description: "" },
-    { column: "species_id", name: "Species", type: "table_specie keycolumn", description: "" },
-    { column: "referenceid", name: "Reference", type: "table_0 ref[]", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "chemical_id", name: "ID", type: "table_chemical keycolumn", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "names", name: "Name", type: "table_chemical list_name", description: "" },
+    { ...defaultMetadataViews(), hidden: true, show_in_results: { apply: false, order: 1 }, column: "planar", name: "Planar", type: "invisible", entity_count_key: "chemical", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species_id", name: "Species", type: "table_specie keycolumn", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "referenceid", name: "Reference", type: "table_0 ref[]", description: "" },
   ];
   const data = [
     { chemical_id: "a", names: "Alpha", planar: "novalue", species_id: "s", referenceid: "p1" },
@@ -319,8 +320,8 @@ test("a selected species with a source keycolumn links to its canonical ID page"
 
 test("display identities stay on legacy URLs while source keycolumns use canonical entity URLs", () => {
   const chemicalMetadata = [
-    { column: "smiles", name: "SMILES", type: "table_chemical SMILES chemical", description: "" },
-    { column: "source_id", name: "Source ID", type: "keycolumn invisible external[structures]", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "smiles", name: "SMILES", type: "table_chemical SMILES chemical", description: "" },
+    { ...defaultMetadataViews(), hidden: true, show_in_results: { apply: false, order: 1 }, column: "source_id", name: "Source ID", type: "keycolumn invisible external[structures]", description: "" },
   ];
   const chemicalHTML = renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(ResultTable, {
     metadata: chemicalMetadata,
@@ -330,8 +331,8 @@ test("display identities stay on legacy URLs while source keycolumns use canonic
   assert.doesNotMatch(chemicalHTML, /href="\/chemical\/C%2FC"/);
 
   const speciesMetadata = [
-    { column: "species", name: "Species", type: "table_specie keycolumn primary clas[0] specie", description: "" },
-    { column: "source_id", name: "Source ID", type: "keycolumn invisible external[classification]", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species", name: "Species", type: "table_specie keycolumn primary clas[0] specie", description: "" },
+    { ...defaultMetadataViews(), hidden: true, show_in_results: { apply: false, order: 1 }, column: "source_id", name: "Source ID", type: "keycolumn invisible external[classification]", description: "" },
   ];
   const speciesHTML = renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(ResultTable, {
     metadata: speciesMetadata,
@@ -343,7 +344,7 @@ test("display identities stay on legacy URLs while source keycolumns use canonic
 
 test("unselected classification does not enter result detail panels", () => {
   const unselected = metadata.map((item) =>
-    item.column === "family" ? { ...item, type: "clas[7]" } : item,
+    item.column === "family" ? { ...item, type: "clas[7]", show_in_results: { apply: false, order: 1 } } : item,
   );
   const html = renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(ResultTable, {
     metadata: unselected,
@@ -354,10 +355,40 @@ test("unselected classification does not enter result detail panels", () => {
   assert.doesNotMatch(html, />Apiaceae</);
 });
 
+test("dedicated molecular depiction survives disabled table placement but obeys hidden", () => {
+  const columns = [
+    { ...defaultMetadataViews(), column: "chemical_id", name: "ID", description: "", type: "chemical keycolumn" },
+    { ...defaultMetadataViews(), column: "smiles", name: "SMILES", description: "", type: "SMILES chemical" },
+  ];
+  const render = metadata => renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(ResultTable, {
+    metadata, data: [{ chemical_id: "42", smiles: "CCO" }],
+  })));
+  assert.match(render(columns), /title="Copy SMILES"/);
+  assert.doesNotMatch(render(columns.map(column => ({ ...column, hidden: true }))), /title="Copy SMILES"/);
+});
+
+test("unjoined representative side panels apply result visibility and order", () => {
+  const columns = [
+    { ...defaultMetadataViews(), column: "id", name: "ID", description: "", type: "chemical keycolumn" },
+    { ...defaultMetadataViews(), column: "planar", name: "Planar", description: "", type: "invisible", entity_count_key: "chemical" },
+    { ...defaultMetadataViews(), column: "last", name: "Last detail", description: "", type: "chemical", show_in_results: { apply: true, order: 2 } },
+    { ...defaultMetadataViews(), column: "disabled", name: "Disabled detail", description: "", type: "chemical table_0" },
+    { ...defaultMetadataViews(), column: "first", name: "First detail", description: "", type: "chemical", show_in_results: { apply: true, order: 1 } },
+  ];
+  const html = renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(ResultTable, {
+    metadata: columns, data: [{ id: "member", planar: "representative" }],
+    entity_groups: { chemical: { primary_column: "id", count_column: "planar", columns, items: [{ id: "representative", first: "A", last: "B", disabled: "secret" }] } },
+  })));
+  assert.match(html, /First detail/);
+  assert.match(html, /Last detail/);
+  assert.ok(html.indexOf("First detail") < html.indexOf("Last detail"));
+  assert.doesNotMatch(html, /Disabled detail|>secret</);
+});
+
 test("result-table classifications replace NoValue variants with their original rank", () => {
   const metadata = [
-    { column: "family_original", name: "Family", type: "table_specie clas[4]", description: "" },
-    { column: "family_powo", name: "POWO family", type: "table_specie clas[4][powo]", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "family_original", name: "Family", type: "table_specie clas[4]", description: "" },
+    { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "family_powo", name: "POWO family", type: "table_specie clas[4][powo]", description: "" },
   ];
   const filtered = filterResponse({ metadata, data: [{ family_original: "Apiaceae", family_powo: "NoValue" }] });
   assert.equal(filtered.data[0].family_powo, "Apiaceae");

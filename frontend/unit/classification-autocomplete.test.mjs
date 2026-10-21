@@ -10,16 +10,23 @@ const server = await createServer({
 after(() => server.close());
 const { classificationRanks, classificationSelection, classificationTyped, withClassificationColumn } =
   await server.ssrLoadModule("/src/SearchApp/classificationAutocomplete.ts");
+const views = order => ({
+  search: { apply: true, order },
+  show_in_results: { apply: false, order },
+  show_on_chemical_page: { apply: false, order },
+  show_on_species_page: { apply: false, order },
+});
 const pair = [
-  { column: "epithet", type: "search clas[0] specie" },
-  { column: "taxon_parent", type: "search clas[01] specie" },
+  { column: "epithet", type: "search clas[0] specie", ...views(1) },
+  { column: "taxon_parent", type: "search clas[01] specie", ...views(2) },
 ];
 test("classification uses ranks and matching tags, respecting search and ambiguity", () => {
   assert.equal(withClassificationColumn(pair).at(-1).column, "__classification_name");
   assert.equal(withClassificationColumn(pair).at(-1).show_name, "epithet + taxon_parent");
   assert.equal(withClassificationColumn(pair, "Configured parent + child").at(-1).show_name, "Configured parent + child");
   assert.deepEqual(classificationRanks([pair[0]]), []);
-  assert.deepEqual(classificationRanks([pair[0], { ...pair[1], type: "clas[1] specie" }]), []);
+  assert.deepEqual(classificationRanks([pair[0], { ...pair[1], search: { apply: false, order: 2 } }]), []);
+  assert.deepEqual(classificationRanks([pair[0], { ...pair[1], hidden: true }]), []);
   assert.deepEqual(classificationRanks([pair[0], { ...pair[1], type: "search clas[1][other]" }]), []);
   assert.deepEqual(classificationRanks([...pair, { ...pair[0], column: "duplicate" }]), []);
   const other = pair.map(c => ({ ...c, column: c.column + "_other", type: c.type.replace(/clas\[\d+\]/, "$&[other]") }));

@@ -1,5 +1,7 @@
 import { expect, request as playwrightRequest, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import * as XLSX from "xlsx";
+import { defaultMetadataViews } from "../src/shared/metadataViews";
+import type { MetadataDocument } from "../src/Admin/metadataPreviewModel";
 import { isSearchResponse, mockSavedSearches, searchRequestQuery } from "./search-request";
 
 async function waitForAccessExpiry(page: Page) {
@@ -68,26 +70,26 @@ async function findExactRole(request: APIRequestContext, headers: Record<string,
 	throw new Error(`exact role ${name} was not found`);
 }
 
-const importMetadata = {
+const importMetadata: MetadataDocument = {
 	schema_version: 2, importable: true, sheets: [
 		{ name: "main", source_sheets: ["main"], columns: [
-			{ name: "id", data_type: "text", primary_key: true, label: "ID" },
-			{ name: "chemical_id", data_type: "text", external_sheet: "structures", show_in_results: true, label: "Chemical ID" },
-			{ name: "species_id", data_type: "text", external_sheet: "classification", show_in_results: true, label: "Species ID" },
-			{ name: "references", data_type: "text", reference: true, label: "References" },
-			{ name: "source_link", data_type: "text", link_template: "https://example.test/articles/%s", show_in_results: true, label: "Source" },
-			{ name: "aliases", data_type: "set", search: true, domain: "chemical", label: "Aliases" },
-			{ name: "tags", data_type: "set", search: true, domain: "chemical", label: "Tags" },
+			{ ...defaultMetadataViews(), name: "id", data_type: "text", primary_key: true, label: "ID" },
+			{ ...defaultMetadataViews(), name: "chemical_id", data_type: "text", external_sheet: "structures", show_in_results: { apply: true, order: 1 }, label: "Chemical ID" },
+			{ ...defaultMetadataViews(), name: "species_id", data_type: "text", external_sheet: "classification", show_in_results: { apply: true, order: 1 }, label: "Species ID" },
+			{ ...defaultMetadataViews(), name: "references", data_type: "text", reference: true, label: "References" },
+			{ ...defaultMetadataViews(), name: "source_link", data_type: "text", link_template: "https://example.test/articles/%s", show_in_results: { apply: true, order: 1 }, label: "Source" },
+			{ ...defaultMetadataViews(), name: "aliases", data_type: "set", search: { apply: true, order: 1 }, domain: "chemical", label: "Aliases" },
+			{ ...defaultMetadataViews(), name: "tags", data_type: "set", search: { apply: true, order: 1 }, domain: "chemical", label: "Tags" },
 		] },
 		{ name: "structures", source_sheets: ["structures"], columns: [
-			{ name: "chemical_id", data_type: "text", primary_key: true, show_in_results: true, label: "Chemical ID" },
-			{ name: "chemical", data_type: "text", search: true, show_in_results: true, label: "Chemical" },
-			{ name: "smiles", data_type: "text", smiles: true, show_in_results: true, domain: "chemical", label: "SMILES" },
+			{ ...defaultMetadataViews(), name: "chemical_id", data_type: "text", primary_key: true, show_in_results: { apply: true, order: 1 }, label: "Chemical ID" },
+			{ ...defaultMetadataViews(), name: "chemical", data_type: "text", search: { apply: true, order: 1 }, show_in_results: { apply: true, order: 1 }, label: "Chemical" },
+			{ ...defaultMetadataViews(), name: "smiles", data_type: "text", smiles: true, show_in_results: { apply: true, order: 1 }, domain: "chemical", label: "SMILES" },
 		] },
 		{ name: "classification", source_sheets: ["classification"], columns: [
-			{ name: "species_id", data_type: "text", primary_key: true, show_in_results: true, label: "Species ID" },
-			{ name: "species", data_type: "text", search: true, show_in_results: true, label: "Species" },
-			{ name: "family", data_type: "text", classification: { level: 1, tag: "gbif" }, show_in_results: true, domain: "species", label: "Family" },
+			{ ...defaultMetadataViews(), name: "species_id", data_type: "text", primary_key: true, show_in_results: { apply: true, order: 1 }, label: "Species ID" },
+			{ ...defaultMetadataViews(), name: "species", data_type: "text", search: { apply: true, order: 1 }, show_in_results: { apply: true, order: 1 }, label: "Species" },
+			{ ...defaultMetadataViews(), name: "family", data_type: "text", classification: { level: 1, tag: "gbif" }, show_in_results: { apply: true, order: 1 }, domain: "species", label: "Family" },
 		] },
 	],
 };
@@ -246,6 +248,13 @@ test("metadata editors preserve invalid drafts, conflicts, and in-flight saves",
 	await page.getByRole("button", { name: "UI editor", exact: true }).click();
 	await expect(json).toHaveValue('{"schema_version":');
 	await expect(page.getByRole("button", { name: "JSON editor", exact: true })).toHaveAttribute("aria-pressed", "true");
+	const legacyDraft = JSON.parse(JSON.stringify(importMetadata));
+	legacyDraft.sheets[0].columns[0].search = true;
+	await json.fill(JSON.stringify(legacyDraft, null, 2));
+	await page.getByRole("button", { name: "UI editor", exact: true }).click();
+	await expect(page.getByRole("button", { name: "JSON editor", exact: true })).toHaveAttribute("aria-pressed", "true");
+	await expect(page.locator(".metadata-notice")).toContainText("Each search/display setting requires");
+	await expect(page.getByRole("button", { name: "Save as new version" })).toBeDisabled();
 	const draft = JSON.stringify(importMetadata, null, 2);
 	await json.fill(draft);
 	await page.route("**/metadata-versions", route => route.fulfill({ status: 409, contentType: "application/json", body: '{"error":"stale"}' }));
@@ -332,6 +341,12 @@ test("metadata group controls enforce one key and scoped entity options", async 
 	await expect(id.getByLabel("SMILES structure")).toHaveCount(0);
 	await expect(id.getByLabel("Entity", { exact: true }).getByRole("option", { name: "Publication (future use)" })).toHaveCount(1);
 	await id.getByLabel("Example (optional)").fill("sample-id");
+	const searchSetting = id.getByRole("group", { name: "Use in search", exact: true });
+	await searchSetting.getByLabel("Apply", { exact: true }).check();
+	await searchSetting.getByLabel("Order (starts at 1)", { exact: true }).fill("4");
+	const resultsSetting = id.getByRole("group", { name: "Show in results table", exact: true });
+	await resultsSetting.getByLabel("Apply", { exact: true }).check();
+	await resultsSetting.getByLabel("Order (starts at 1)", { exact: true }).fill("2");
 	const columnSection = main.locator("details.metadata-column").filter({ has: page.locator("summary").filter({ hasText: /^id$/ }) });
 	await columnSection.locator(":scope > summary").click();
 	await expect(id.getByLabel("Example (optional)")).toBeHidden();
@@ -342,6 +357,8 @@ test("metadata group controls enforce one key and scoped entity options", async 
 	const draft = JSON.parse(await json.inputValue());
 	expect(draft.sheets[0].columns.filter((c: { primary_key?: boolean }) => c.primary_key).map((c: { name: string }) => c.name)).toEqual(["source_link"]);
 	expect(draft.sheets[0].columns[0].example).toBe("sample-id");
+	expect(draft.sheets[0].columns[0].search).toEqual({ apply: true, order: 4 });
+	expect(draft.sheets[0].columns[0].show_in_results).toEqual({ apply: true, order: 2 });
 	expect(draft.sheets[0].source_sheets).toEqual(["Observations", "main"]);
 	await page.route("**/metadata-versions/validate", route => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "sheet main requires exactly one primary key" }) }));
 	draft.sheets[0].columns[0].primary_key = true;

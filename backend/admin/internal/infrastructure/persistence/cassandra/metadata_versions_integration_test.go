@@ -17,10 +17,10 @@ import (
 )
 
 func metadataFixture() metadata.Document {
-	return metadata.Document{SchemaVersion: 1, Importable: true, Sheets: []metadata.Sheet{
+	return (metadata.Document{SchemaVersion: 1, Importable: true, Sheets: []metadata.Sheet{
 		{Name: "main", SourceSheets: []string{"Observations"}, Columns: []metadata.Column{{Name: "speciesid", DataType: "text", ExternalSheet: "classification"}}},
-		{Name: "classification", SourceSheets: []string{"Species"}, Columns: []metadata.Column{{Name: "speciesid", DataType: "text", PrimaryKey: true}, {Name: "tags", DataType: "set", Search: true}}},
-	}}
+		{Name: "classification", SourceSheets: []string{"Species"}, Columns: []metadata.Column{{Name: "speciesid", DataType: "text", PrimaryKey: true}, {Name: "tags", DataType: "set", Search: metadata.Presentation{Apply: true}}}},
+	}}).NormalizePresentation()
 }
 
 func TestMetadataVersionIntegrationConcurrentSaveAndBackfill(t *testing.T) {

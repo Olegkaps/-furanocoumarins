@@ -63,11 +63,10 @@ func (i *postgresImporter) CreateAndBatchInsert(n string, d, k []string, rows []
 	return i.store.pgCreateAndBatchInsert(n, d, k, rows)
 }
 func (i *postgresImporter) SetTableOk(t *Table) error {
-	err := i.store.pgSetTableOk(t)
-	if err == nil {
-		i.store.scheduleAutocomplete(&t.Timestamp)
+	if err := i.store.prepareImportIndexes(t.Timestamp); err != nil {
+		return err
 	}
-	return err
+	return i.store.pgSetTableOk(t)
 }
 func (i *postgresImporter) GetArticleIds() (map[string]string, error) { return i.store.pgArticleIDs() }
 func (i *postgresImporter) CreateSASIIndex(n, c string) error {

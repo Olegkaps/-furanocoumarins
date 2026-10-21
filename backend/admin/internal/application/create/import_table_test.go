@@ -46,7 +46,7 @@ func TestImportVersionedDocumentWithoutMetadataWorksheet(t *testing.T) {
 	defer f.Close()
 	require.NoError(t, f.DeleteSheet("meta"))
 	d := metadata.Document{SchemaVersion: 1, Importable: true, Sheets: []metadata.Sheet{
-		{Name: "main", SourceSheets: []string{"main"}, Columns: []metadata.Column{{Name: "id", DataType: "text", PrimaryKey: true}, {Name: "name", DataType: "text", Search: true, ShowInResults: true}}},
+		{Name: "main", SourceSheets: []string{"main"}, Columns: []metadata.Column{{Name: "id", DataType: "text", PrimaryKey: true}, {Name: "name", DataType: "text", Search: metadata.Presentation{Apply: true}, ShowInResults: metadata.Presentation{Apply: true}}}},
 		{Name: "classification", SourceSheets: []string{"classification"}, Columns: []metadata.Column{{Name: "cid", DataType: "text", PrimaryKey: true}, {Name: "species", DataType: "text"}}},
 	}}
 	imp := &mockImporter{}

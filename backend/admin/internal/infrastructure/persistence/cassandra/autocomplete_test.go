@@ -160,15 +160,38 @@ func TestAutocompleteColdBuildSurvivesRequestCancellationAndRetriesFailure(t *te
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestAutocompleteReadinessFailureDoesNotBuild(t *testing.T) {
+func TestImportAutocompleteFailurePreventsReadinessAndActivation(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
 	s := NewPostgresStore(db)
-	mock.ExpectExec("UPDATE chemdb.tables SET is_ok=true").WillReturnError(errors.New("failed readiness"))
-	require.Error(t, (&postgresImporter{store: s}).SetTableOk(&Table{Timestamp: time.Now()}))
-	require.Nil(t, s.autocompleteDone)
+	t.Cleanup(func() { require.NoError(t, s.CloseAutocomplete()) })
+	stamp := time.Now()
+	mock.ExpectQuery("SELECT table_data,table_meta.*WHERE created_at").WithArgs(stamp).WillReturnError(errors.New("failed autocomplete"))
+	require.ErrorContains(t, (&postgresImporter{store: s}).SetTableOk(&Table{Timestamp: stamp}), "failed autocomplete")
+	expectNotReadyActivation(mock, stamp)
+	require.ErrorContains(t, s.pgActivateTable(stamp), "not ready")
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func expectNotReadyActivation(mock sqlmock.Sqlmock, stamp time.Time) {
+	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("SELECT is_ok FROM chemdb.tables").WithArgs(stamp).WillReturnRows(sqlmock.NewRows([]string{"is_ok"}).AddRow(false))
+	mock.ExpectRollback()
+}
+
+func expectStructureBuildWithoutColumns(mock sqlmock.Sqlmock, stamp time.Time, delay ...time.Duration) {
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT table_data,table_meta,created_at,.*WHERE created_at").WithArgs(stamp).WillReturnRows(sqlmock.NewRows([]string{"data", "meta", "owner", "revision"}).AddRow("chemdb.data", "chemdb.meta", stamp, "new"))
+	mock.ExpectQuery("SELECT pg_try_advisory_xact_lock").WithArgs("chemdb.data").WillReturnRows(sqlmock.NewRows([]string{"locked"}).AddRow(true))
+	mock.ExpectQuery("SELECT revision FROM chemdb.structure_index_versions").WithArgs("chemdb.data").WillReturnError(sql.ErrNoRows)
+	mock.ExpectExec("INSERT INTO chemdb.structure_index_versions").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("DELETE FROM chemdb.structure_candidates").WillReturnResult(sqlmock.NewResult(0, 0))
+	query := mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}))
+	if len(delay) > 0 {
+		query.WillDelayFor(delay[0])
+	}
 }
 
 func TestAutocompleteSuccessfulImportPreparesInactiveAndActivationReusesIt(t *testing.T) {
@@ -186,12 +209,18 @@ func TestAutocompleteSuccessfulImportPreparesInactiveAndActivationReusesIt(t *te
 	expectTarget := func() {
 		mock.ExpectQuery("SELECT table_data,table_meta.*WHERE created_at").WithArgs(stamp).WillReturnRows(sqlmock.NewRows([]string{"data", "meta", "key"}).AddRow("chemdb.data", "chemdb.meta", "new"))
 	}
-	mock.ExpectExec("UPDATE chemdb.tables SET is_ok=true").WithArgs(stamp).WillReturnResult(sqlmock.NewResult(0, 1))
 	expectTarget()
 	expectAutocompleteBuild(mock, "new", "title={New coumarins}")
 	expectTarget()
 	expectAutocompleteVersion(mock, "active")
+	expectStructureBuildWithoutColumns(mock, stamp, 80*time.Millisecond)
+	// Readiness cannot be published until even a delayed final index build
+	// succeeds; SQL expectation ordering also rejects an earlier is_ok update.
+	mock.ExpectCommit()
+	mock.ExpectExec("UPDATE chemdb.tables SET is_ok=true").WithArgs(stamp).WillReturnResult(sqlmock.NewResult(0, 1))
+	started := time.Now()
 	require.NoError(t, (&postgresImporter{store: s}).SetTableOk(&Table{Timestamp: stamp}))
+	require.GreaterOrEqual(t, time.Since(started), 80*time.Millisecond)
 	awaitAutocompleteBuild(t, s)
 	// Import did not activate its dataset or replace the current public cache.
 	expectAutocompleteVersion(mock, "active")
@@ -213,6 +242,37 @@ func TestAutocompleteSuccessfulImportPreparesInactiveAndActivationReusesIt(t *te
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestImportStructureFailurePreventsReadinessAndRetries(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	s := NewPostgresStore(db)
+	t.Cleanup(func() { require.NoError(t, s.CloseAutocomplete()) })
+	stamp := time.Now()
+	expectTarget := func() {
+		mock.ExpectQuery("SELECT table_data,table_meta.*WHERE created_at").WithArgs(stamp).WillReturnRows(sqlmock.NewRows([]string{"data", "meta", "key"}).AddRow("chemdb.data", "chemdb.meta", "new"))
+	}
+	expectTarget()
+	expectAutocompleteBuild(mock, "new", "title={New coumarins}")
+	expectTarget()
+	mock.ExpectQuery("SELECT table_data,table_meta.*WHERE is_active").WillReturnError(sql.ErrNoRows)
+	expectStructureBuildWithoutColumns(mock, stamp)
+	mock.ExpectCommit().WillReturnError(errors.New("failed structure publication"))
+	require.ErrorContains(t, (&postgresImporter{store: s}).SetTableOk(&Table{Timestamp: stamp}), "failed structure publication")
+	expectNotReadyActivation(mock, stamp)
+	require.ErrorContains(t, s.pgActivateTable(stamp), "not ready")
+	// The unchanged text generation is reused; a failed structure build is
+	// rerunnable and does not prevent the same import from becoming ready.
+	expectTarget()
+	expectTarget()
+	mock.ExpectQuery("SELECT table_data,table_meta.*WHERE is_active").WillReturnError(sql.ErrNoRows)
+	expectStructureBuildWithoutColumns(mock, stamp)
+	mock.ExpectCommit()
+	mock.ExpectExec("UPDATE chemdb.tables SET is_ok=true").WithArgs(stamp).WillReturnResult(sqlmock.NewResult(0, 1))
+	require.NoError(t, (&postgresImporter{store: s}).SetTableOk(&Table{Timestamp: stamp}))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestAutocompleteCloseCancelsBuildAndDoesNotRestart(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
@@ -226,6 +286,34 @@ func TestAutocompleteCloseCancelsBuildAndDoesNotRestart(t *testing.T) {
 	require.Less(t, time.Since(start), 500*time.Millisecond)
 	s.WarmAutocomplete()
 	require.Nil(t, s.autocompleteDone)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestImportIndexShutdownCancelsReadinessAndQueuedImports(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	s := NewPostgresStore(db)
+	stamp := time.Now()
+	mock.ExpectQuery("SELECT table_data,table_meta.*WHERE created_at").WithArgs(stamp).WillDelayFor(time.Second).WillReturnRows(sqlmock.NewRows([]string{"data", "meta", "key"}))
+	results := make(chan error, 2)
+	go func() { results <- (&postgresImporter{store: s}).SetTableOk(&Table{Timestamp: stamp}) }()
+	require.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, time.Second, time.Millisecond)
+	go func() { results <- (&postgresImporter{store: s}).SetTableOk(&Table{Timestamp: stamp.Add(time.Second)}) }()
+	require.Eventually(t, func() bool {
+		s.autocompleteMu.RLock()
+		defer s.autocompleteMu.RUnlock()
+		return len(s.importIndexPending) == 1
+	}, time.Second, time.Millisecond)
+	require.NoError(t, s.CloseAutocomplete())
+	for range 2 {
+		select {
+		case err := <-results:
+			require.Error(t, err)
+		case <-time.After(time.Second):
+			t.Fatal("shutdown stranded an import readiness waiter")
+		}
+	}
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

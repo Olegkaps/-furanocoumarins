@@ -4,6 +4,7 @@
  */
 
 import { getMetadataTypeModifier } from "./metadataType";
+import { metadataViews, type MetadataViews } from "./metadataViews";
 
 export type SchemaSuspicion = {
   message: string;
@@ -48,7 +49,7 @@ function metaColumns(
     .filter(Boolean);
 }
 
-/** Stable fingerprint of metadata column+type pairs. */
+/** Compare presentation settings as well as physical column semantics. */
 export function metadataFingerprint(metadata: unknown): string {
   if (!Array.isArray(metadata)) return "";
   return metadata
@@ -57,7 +58,8 @@ export function metadataFingerprint(metadata: unknown): string {
       const col = String((m as { column?: unknown }).column ?? "").trim();
       const typ = String((m as { type?: unknown }).type ?? "").trim();
       if (!col) return "";
-      return `${col}\t${typ}`;
+      const column = m as Partial<MetadataViews>;
+      return JSON.stringify([col, typ, !!column.hidden, ...metadataViews.map(view => [column[view]?.apply, column[view]?.order])]);
     })
     .filter(Boolean)
     .sort()

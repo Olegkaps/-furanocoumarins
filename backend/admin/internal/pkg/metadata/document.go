@@ -35,6 +35,28 @@ type Classification struct {
 	Level int    `json:"level"`
 	Tag   string `json:"tag,omitempty"`
 }
+type Presentation struct {
+	Apply bool `json:"apply"`
+	Order int  `json:"order"`
+}
+
+func (p *Presentation) UnmarshalJSON(data []byte) error {
+	var value struct {
+		Apply *bool `json:"apply"`
+		Order *int  `json:"order"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&value); err != nil {
+		return err
+	}
+	if value.Apply == nil || value.Order == nil {
+		return fmt.Errorf("presentation setting requires apply and order")
+	}
+	*p = Presentation{Apply: *value.Apply, Order: *value.Order}
+	return nil
+}
+
 type Column struct {
 	Name               string          `json:"name"`
 	Label              string          `json:"label,omitempty"`
@@ -44,11 +66,10 @@ type Column struct {
 	PrimaryKey         bool            `json:"primary_key,omitempty"`
 	ExternalSheet      string          `json:"external_sheet,omitempty"`
 	DefaultColumn      string          `json:"default_column,omitempty"`
-	Search             bool            `json:"search,omitempty"`
-	ShowInResults      bool            `json:"show_in_results,omitempty"`
-	ResultOrder        *int            `json:"result_order,omitempty"`
-	ShowOnChemicalPage bool            `json:"show_on_chemical_page,omitempty"`
-	ShowOnSpeciesPage  bool            `json:"show_on_species_page,omitempty"`
+	Search             Presentation    `json:"search"`
+	ShowInResults      Presentation    `json:"show_in_results"`
+	ShowOnChemicalPage Presentation    `json:"show_on_chemical_page"`
+	ShowOnSpeciesPage  Presentation    `json:"show_on_species_page"`
 	Domain             string          `json:"domain,omitempty"`
 	Reference          bool            `json:"reference,omitempty"`
 	Smiles             bool            `json:"smiles,omitempty"`
@@ -60,34 +81,148 @@ type Column struct {
 	LegacyFlags        []string        `json:"legacy_flags,omitempty"`
 }
 
+// NormalizePresentation supplies deterministic source-column positions for
+// historical flags without changing column order or immutable stored versions.
+func (d Document) NormalizePresentation() Document {
+	d.Sheets = append([]Sheet(nil), d.Sheets...)
+	positions := map[string]int{}
+	for i, sheet := range d.Sheets {
+		d.Sheets[i].Columns = append([]Column(nil), sheet.Columns...)
+		for j := range d.Sheets[i].Columns {
+			c := &d.Sheets[i].Columns[j]
+			if positions[c.Name] == 0 {
+				positions[c.Name] = len(positions) + 1
+			}
+			c.NormalizePresentation(positions[c.Name])
+		}
+	}
+	return d
+}
+
+func (c *Column) NormalizePresentation(order int) {
+	for _, setting := range []*Presentation{&c.Search, &c.ShowInResults, &c.ShowOnChemicalPage, &c.ShowOnSpeciesPage} {
+		if setting.Order == 0 {
+			setting.Order = order
+		}
+	}
+}
+
+func (d Document) MarshalJSON() ([]byte, error) {
+	type plain Document
+	return json.Marshal(plain(d.NormalizePresentation()))
+}
+
+// UnmarshalJSON is the storage/read migration boundary. New drafts bypass it
+// so old boolean flags and result_order cannot enter newly published versions.
+func (d *Document) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	var sheets []map[string]json.RawMessage
+	if err := json.Unmarshal(raw["sheets"], &sheets); err != nil {
+		return err
+	}
+	for _, sheet := range sheets {
+		var columns []map[string]json.RawMessage
+		if err := json.Unmarshal(sheet["columns"], &columns); err != nil {
+			return err
+		}
+		for _, column := range columns {
+			if column == nil {
+				return fmt.Errorf("metadata column must be an object")
+			}
+			for _, key := range []string{"search", "show_in_results", "show_on_chemical_page", "show_on_species_page"} {
+				flag := column[key]
+				if len(flag) == 0 || bytes.Equal(flag, []byte("true")) || bytes.Equal(flag, []byte("false")) {
+					setting := Presentation{Apply: bytes.Equal(flag, []byte("true"))}
+					if key == "show_in_results" && len(column["result_order"]) != 0 && !bytes.Equal(column["result_order"], []byte("null")) {
+						if err := json.Unmarshal(column["result_order"], &setting.Order); err != nil {
+							return err
+						}
+						setting.Order++
+					}
+					column[key], _ = json.Marshal(setting)
+				}
+			}
+			delete(column, "result_order")
+		}
+		sheet["columns"], _ = json.Marshal(columns)
+	}
+	raw["sheets"], _ = json.Marshal(sheets)
+	normalized, _ := json.Marshal(raw)
+	type plain Document
+	var value plain
+	decoder := json.NewDecoder(bytes.NewReader(normalized))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&value); err != nil {
+		return err
+	}
+	*d = Document(value).NormalizePresentation()
+	return nil
+}
+
 // Decode rejects misspellings rather than silently discarding editor fields.
 func Decode(data []byte) (Document, error) {
 	var d Document
-	if len(data) > MaxDocumentBytes {
-		return d, fmt.Errorf("metadata exceeds 1 MiB")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&d); err != nil {
+	if err := decodeJSON(data, &d); err != nil {
 		return d, err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return d, fmt.Errorf("expected one JSON document")
 	}
 	return d, d.Validate()
 }
 
-// DecodeDraft applies the current authoring contract. Historical version-one
-// documents remain readable and importable through Decode and Validate.
-func DecodeDraft(data []byte) (Document, error) {
-	d, err := Decode(data)
-	if err != nil {
-		return d, err
+func decodeJSON(data []byte, target any) error {
+	if len(data) > MaxDocumentBytes {
+		return fmt.Errorf("metadata exceeds 1 MiB")
 	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return fmt.Errorf("expected one JSON document")
+	}
+	return nil
+}
+
+// DecodeDraft applies the current authoring contract, including unique enabled
+// view orders per group. Historical documents retain ties through Decode and
+// Validate so existing dataset imports and pinned versions remain usable.
+func DecodeDraft(data []byte) (Document, error) {
+	type plain Document
+	var value plain
+	if err := decodeJSON(data, &value); err != nil {
+		return Document(value), err
+	}
+	d := Document(value)
 	if d.SchemaVersion != 2 {
 		return d, fmt.Errorf("new metadata drafts require schema_version 2")
 	}
-	return d, nil
+	for _, sheet := range d.Sheets {
+		orders := map[string]map[int]string{}
+		for _, c := range sheet.Columns {
+			for _, view := range []struct {
+				name    string
+				setting Presentation
+			}{{"search", c.Search}, {"show_in_results", c.ShowInResults}, {"show_on_chemical_page", c.ShowOnChemicalPage}, {"show_on_species_page", c.ShowOnSpeciesPage}} {
+				setting := view.setting
+				if setting.Order < 1 {
+					return d, fmt.Errorf("presentation settings require an order of at least 1")
+				}
+				if setting.Apply {
+					if orders[view.name] == nil {
+						orders[view.name] = map[int]string{}
+					}
+					if other, exists := orders[view.name][setting.Order]; exists {
+						return d, fmt.Errorf("sheet %s: %s order %d is shared by columns %s and %s", sheet.Name, view.name, setting.Order, other, c.Name)
+					}
+					orders[view.name][setting.Order] = c.Name
+				}
+			}
+		}
+	}
+	return d, d.Validate()
 }
 
 var identifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
@@ -242,14 +377,11 @@ func (d Document) Validate() error {
 			if inferred != "" {
 				domain = inferred
 			}
-			if c.ShowOnChemicalPage && (domain != "chemical" || c.Hidden) {
-				return fmt.Errorf("show_on_chemical_page is only available for visible chemical column %s.%s", s.Name, c.Name)
+			if c.ShowOnChemicalPage.Apply && domain != "chemical" {
+				return fmt.Errorf("show_on_chemical_page is only available for chemical column %s.%s", s.Name, c.Name)
 			}
-			if c.ShowOnSpeciesPage && (domain != "species" || c.Hidden) {
-				return fmt.Errorf("show_on_species_page is only available for visible species column %s.%s", s.Name, c.Name)
-			}
-			if c.ResultOrder != nil && (!c.ShowInResults || *c.ResultOrder < 0 || *c.ResultOrder > 9999) {
-				return fmt.Errorf("result_order needs show_in_results and must be 0..9999")
+			if c.ShowOnSpeciesPage.Apply && domain != "species" {
+				return fmt.Errorf("show_on_species_page is only available for species column %s.%s", s.Name, c.Name)
 			}
 			if c.Classification != nil && (c.Classification.Level < 0 || c.Classification.Level > 9999 || (c.Classification.Tag != "" && !safeArgument(c.Classification.Tag))) {
 				return fmt.Errorf("invalid classification for %s", c.Name)
@@ -382,6 +514,11 @@ func (d Document) Validate() error {
 		}
 		for _, original := range s.Columns {
 			c := original
+			for _, setting := range []*Presentation{&c.Search, &c.ShowInResults, &c.ShowOnChemicalPage, &c.ShowOnSpeciesPage} {
+				if !setting.Apply {
+					setting.Order = 0
+				}
+			}
 			c.PrimaryKey = false
 			c.ExternalSheet = ""
 			c.Label = ""
@@ -529,13 +666,13 @@ func (c Column) LegacyType() string {
 		}
 	}
 	add(c.PrimaryKey, "primary")
-	add(c.Search, "search")
+	add(c.Search.Apply, "search")
 	add(c.Hidden, "invisible")
 	add(c.Reference, "ref[]")
 	add(c.Smiles, "SMILES")
 	add(c.ListName, "list_name")
-	add(c.ShowOnChemicalPage, "chemical_page")
-	add(c.ShowOnSpeciesPage, "species_page")
+	add(c.ShowOnChemicalPage.Apply, "chemical_page")
+	add(c.ShowOnSpeciesPage.Apply, "species_page")
 	if c.DataType == "set" {
 		if len(c.SetChoices) > 0 {
 			flags = append(flags, "set["+strings.Join(c.SetChoices, " ")+"]")
@@ -543,10 +680,10 @@ func (c Column) LegacyType() string {
 			flags = append(flags, "set")
 		}
 	}
-	if c.ShowInResults {
+	if c.ShowInResults.Apply {
 		flag := "table_"
-		if c.ResultOrder != nil {
-			flag += strconv.Itoa(*c.ResultOrder)
+		if c.ShowInResults.Order > 0 {
+			flag += strconv.Itoa(c.ShowInResults.Order - 1)
 		}
 		flags = append(flags, flag)
 	}
@@ -584,7 +721,7 @@ func ColumnFromLegacy(row []string) (Column, error) {
 		case "primary":
 			c.PrimaryKey = true
 		case "search":
-			c.Search = true
+			c.Search.Apply = true
 		case "invisible":
 			c.Hidden = true
 		case "SMILES", "smiles":
@@ -598,19 +735,19 @@ func ColumnFromLegacy(row []string) (Column, error) {
 		case "publication":
 			c.Domain = "publication"
 		case "chemical_page":
-			c.ShowOnChemicalPage = true
+			c.ShowOnChemicalPage.Apply = true
 		case "species_page":
-			c.ShowOnSpeciesPage = true
+			c.ShowOnSpeciesPage.Apply = true
 		case "ref[]":
 			c.Reference = true
 		case "set", "set[<>]":
 			c.DataType = "set"
 		case "table_chemical":
 			c.Domain = "chemical"
-			c.ShowInResults = true
+			c.ShowInResults.Apply = true
 		case "table_specie":
 			c.Domain = "species"
-			c.ShowInResults = true
+			c.ShowInResults.Apply = true
 		default:
 			arg := func(prefix string) string { return strings.TrimSuffix(strings.TrimPrefix(token, prefix+"["), "]") }
 			switch {
@@ -634,13 +771,13 @@ func ColumnFromLegacy(row []string) (Column, error) {
 					c.Classification.Tag = parts[1]
 				}
 			case strings.HasPrefix(token, "table_"):
-				c.ShowInResults = true
+				c.ShowInResults.Apply = true
 				if token != "table_" {
 					order, e := strconv.Atoi(strings.TrimPrefix(token, "table_"))
 					if e != nil {
 						return c, e
 					}
-					c.ResultOrder = &order
+					c.ShowInResults.Order = order + 1
 				}
 			default:
 				c.LegacyFlags = append(c.LegacyFlags, token)

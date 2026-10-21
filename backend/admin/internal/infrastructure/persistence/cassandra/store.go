@@ -23,11 +23,14 @@ type Store struct {
 	autocompletePrepared      *autocomplete.Index
 	autocompletePreparedKey   string
 	autocompletePending       *time.Time
+	importIndexPending        []importIndexBuild
 	autocompleteActivePending bool
 	autocompleteDone          chan struct{}
 	autocompleteCancel        context.CancelFunc
 	autocompleteClosed        bool
 	structureBuild            sync.Mutex
+	structureCancel           context.CancelFunc
+	structureDone             chan struct{}
 	autocompleteIndex         *autocomplete.Index
 	autocompleteKey           string
 }

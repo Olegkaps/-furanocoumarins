@@ -11,7 +11,7 @@ import (
 func validDocument() Document {
 	return Document{SchemaVersion: 1, Importable: true, Sheets: []Sheet{
 		{Name: "main", SourceSheets: []string{"Observations"}, Columns: []Column{{Name: "speciesid", DataType: "text", ExternalSheet: "classification"}}},
-		{Name: "classification", SourceSheets: []string{"Species"}, Columns: []Column{{Name: "speciesid", DataType: "text", PrimaryKey: true}, {Name: "tags", DataType: "set", Search: true}}},
+		{Name: "classification", SourceSheets: []string{"Species"}, Columns: []Column{{Name: "speciesid", DataType: "text", PrimaryKey: true}, {Name: "tags", DataType: "set", Search: Presentation{Apply: true}}}},
 	}}
 }
 func TestDocumentRejectsInvalidContracts(t *testing.T) {
@@ -27,7 +27,7 @@ func TestDocumentRejectsInvalidContracts(t *testing.T) {
 		"duplicate case": func(d *Document) {
 			d.Sheets[1].Columns = append(d.Sheets[1].Columns, Column{Name: "TAGS", DataType: "text"})
 		},
-		"join mismatch":                 func(d *Document) { d.Sheets[0].Columns[0].Search = true },
+		"join mismatch":                 func(d *Document) { d.Sheets[0].Columns[0].Search.Apply = true },
 		"contradictory inferred domain": func(d *Document) { d.Sheets[1].Columns[0].Domain = "chemical" },
 		"default cycle": func(d *Document) {
 			d.Sheets[1].Columns[0].DefaultColumn = "tags"
@@ -89,18 +89,28 @@ func TestDocumentRoundTripLegacyModifiers(t *testing.T) {
 	require.ErrorContains(t, err, "1 MiB")
 }
 
-func TestEntityPageFieldsRequireVisibleMatchingDomainAndAreBounded(t *testing.T) {
+func TestEntityPageFieldsRequireMatchingDomainAndPreserveHiddenChoices(t *testing.T) {
 	d := validDocument()
-	d.Sheets = append(d.Sheets, Sheet{Name: "structures", SourceSheets: []string{"Structures"}, Columns: []Column{{Name: "chemicalid", DataType: "text", PrimaryKey: true}, {Name: "name", DataType: "text", Domain: "chemical", ShowOnChemicalPage: true}}})
+	d.Sheets = append(d.Sheets, Sheet{Name: "structures", SourceSheets: []string{"Structures"}, Columns: []Column{{Name: "chemicalid", DataType: "text", PrimaryKey: true}, {Name: "name", DataType: "text", Domain: "chemical", ShowOnChemicalPage: Presentation{Apply: true}}}})
 	require.NoError(t, d.Validate())
-	d.Sheets[1].Columns[1].ShowOnChemicalPage = true
+	d.Sheets[1].Columns[1].ShowOnChemicalPage.Apply = true
 	require.ErrorContains(t, d.Validate(), "show_on_chemical_page")
-	d.Sheets[1].Columns[1].ShowOnChemicalPage = false
+	d.Sheets[1].Columns[1].ShowOnChemicalPage.Apply = false
+	d.Sheets[1].Columns[1].ShowOnSpeciesPage = Presentation{Apply: true, Order: 7}
+	d.Sheets[1].Columns[1].Hidden = true
 	d.Sheets[2].Columns[1].Hidden = true
-	require.ErrorContains(t, d.Validate(), "show_on_chemical_page")
+	d.Sheets[2].Columns[1].ShowOnChemicalPage.Order = 6
+	require.NoError(t, d.Validate(), "hidden overrides visibility without clearing placement choices")
+	raw, err := json.Marshal(d)
+	require.NoError(t, err)
+	var restored Document
+	require.NoError(t, json.Unmarshal(raw, &restored))
+	require.True(t, restored.Sheets[2].Columns[1].Hidden)
+	require.Equal(t, Presentation{Apply: true, Order: 6}, restored.Sheets[2].Columns[1].ShowOnChemicalPage)
+	require.Equal(t, Presentation{Apply: true, Order: 7}, restored.Sheets[1].Columns[1].ShowOnSpeciesPage)
 	d.Sheets[2].Columns[1].Hidden = false
 	for i := 0; i < 7; i++ {
-		d.Sheets[2].Columns = append(d.Sheets[2].Columns, Column{Name: fmt.Sprintf("field%d", i), DataType: "text", Domain: "chemical", ShowOnChemicalPage: true})
+		d.Sheets[2].Columns = append(d.Sheets[2].Columns, Column{Name: fmt.Sprintf("field%d", i), DataType: "text", Domain: "chemical", ShowOnChemicalPage: Presentation{Apply: true}})
 	}
 	require.NoError(t, d.Validate())
 }
@@ -207,4 +217,111 @@ func TestNewDraftRequiresCurrentSchemaButHistoricalImportsRemainValid(t *testing
 	require.NoError(t, err)
 	_, err = DecodeDraft(raw)
 	require.NoError(t, err)
+}
+
+func TestHistoricalPresentationNormalizesWithoutChangingSourceOrder(t *testing.T) {
+	raw := []byte(`{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Main"],"columns":[{"name":"value","data_type":"text","search":true,"show_in_results":true,"result_order":7},{"name":"other","data_type":"text","search":false}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true}]}]}`)
+	var document Document
+	require.NoError(t, json.Unmarshal(raw, &document))
+	require.Equal(t, Presentation{Apply: true, Order: 1}, document.Sheets[0].Columns[0].Search)
+	require.Equal(t, Presentation{Apply: true, Order: 8}, document.Sheets[0].Columns[0].ShowInResults)
+	require.Equal(t, Presentation{Order: 2}, document.Sheets[0].Columns[1].Search)
+	require.Equal(t, Presentation{Order: 3}, document.Sheets[1].Columns[0].ShowOnSpeciesPage)
+	canonical, err := json.Marshal(document)
+	require.NoError(t, err)
+	require.NotContains(t, string(canonical), "result_order")
+	require.Contains(t, string(canonical), `"search":{"apply":true,"order":1}`)
+	_, err = DecodeDraft(raw)
+	require.Error(t, err, "new authoring must not accept historical boolean flags")
+	decoded, err := DecodeDraft(canonical)
+	require.NoError(t, err)
+	require.Equal(t, document, decoded)
+	var rerun Document
+	require.NoError(t, json.Unmarshal(canonical, &rerun))
+	require.Equal(t, document, rerun, "read migration must be idempotent")
+}
+
+func TestPresentationDraftRequiresCompletePositiveIntegerSettings(t *testing.T) {
+	document := validDocument()
+	document.SchemaVersion = 2
+	document = document.NormalizePresentation()
+	document.Sheets[1].Columns[1].Search.Order = 17
+	document.Sheets[1].Columns[1].ShowInResults = Presentation{Apply: true, Order: 4}
+	raw, err := json.Marshal(document)
+	require.NoError(t, err)
+	decoded, err := DecodeDraft(raw)
+	require.NoError(t, err)
+	require.Equal(t, document, decoded)
+	for _, setting := range []string{`true`, `null`, `{}`, `{"apply":true}`, `{"order":1}`, `{"apply":true,"order":0}`, `{"apply":false,"order":-1}`, `{"apply":true,"order":1.5}`, `{"apply":true,"order":1,"typo":1}`} {
+		t.Run(setting, func(t *testing.T) {
+			_, err := DecodeDraft([]byte(strings.Replace(string(raw), `{"apply":true,"order":17}`, setting, 1)))
+			require.Error(t, err)
+		})
+	}
+	_, err = DecodeDraft([]byte(strings.Replace(string(raw), `"name":"tags"`, `"name":"tags","result_order":1`, 1)))
+	require.ErrorContains(t, err, "unknown field")
+}
+
+func TestPresentationDraftOrdersAreUniquePerGroupAndEnabledView(t *testing.T) {
+	for _, view := range []string{"search", "show_in_results", "show_on_chemical_page", "show_on_species_page"} {
+		t.Run(view, func(t *testing.T) {
+			d := validDocument()
+			d.SchemaVersion = 2
+			d.Sheets = append(d.Sheets, Sheet{Name: "structures", SourceSheets: []string{"Chemicals"}, Columns: []Column{{Name: "chemicalid", DataType: "text", PrimaryKey: true}}})
+			group := 1
+			if view == "show_on_chemical_page" {
+				group = 2
+			}
+			d.Sheets[group].Columns = append(d.Sheets[group].Columns, Column{Name: "first", DataType: "text"}, Column{Name: "second", DataType: "text", Hidden: true})
+			d = d.NormalizePresentation()
+			raw, err := json.Marshal(d)
+			require.NoError(t, err)
+			var draft map[string]any
+			require.NoError(t, json.Unmarshal(raw, &draft))
+			sheets := draft["sheets"].([]any)
+			columns := sheets[group].(map[string]any)["columns"].([]any)
+			first := columns[len(columns)-2].(map[string]any)
+			second := columns[len(columns)-1].(map[string]any)
+			first[view] = map[string]any{"apply": true, "order": 19}
+			second[view] = map[string]any{"apply": true, "order": 19}
+			decodeDraft := func() error {
+				raw, err = json.Marshal(draft)
+				require.NoError(t, err)
+				_, err = DecodeDraft(raw)
+				return err
+			}
+			require.ErrorContains(t, decodeDraft(), fmt.Sprintf("sheet %s: %s order 19 is shared by columns first and second", d.Sheets[group].Name, view))
+			_, err = Decode(raw)
+			require.NoError(t, err, "historical runtime reads must retain stable ties, including hidden columns")
+
+			second[view] = map[string]any{"apply": false, "order": 19}
+			require.NoError(t, decodeDraft(), "disabled settings may retain the same order")
+			second[view] = map[string]any{"apply": true, "order": 20}
+			require.NoError(t, decodeDraft(), "correcting the order makes the draft publishable")
+		})
+	}
+}
+
+func TestPresentationDraftAllowsSameOrderAcrossGroupsAndViews(t *testing.T) {
+	d := validDocument()
+	d.SchemaVersion = 2
+	d.Sheets[0].Columns = append(d.Sheets[0].Columns, Column{Name: "note", DataType: "text", Search: Presentation{Apply: true, Order: 19}, ShowInResults: Presentation{Apply: true, Order: 19}})
+	d.Sheets[1].Columns[1].Search = Presentation{Apply: true, Order: 19}
+	d.Sheets[1].Columns = append(d.Sheets[1].Columns, Column{Name: "species_note", DataType: "text", ShowInResults: Presentation{Apply: true, Order: 19}})
+	raw, err := json.Marshal(d)
+	require.NoError(t, err)
+	_, err = DecodeDraft(raw)
+	require.NoError(t, err)
+}
+
+func TestHistoricalDuplicateResultOrdersRemainReadable(t *testing.T) {
+	raw := []byte(`{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Main"],"columns":[{"name":"first","data_type":"text","show_in_results":true,"result_order":0},{"name":"second","data_type":"text","show_in_results":true,"result_order":0}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true}]}]}`)
+	d, err := Decode(raw)
+	require.NoError(t, err)
+	require.Equal(t, Presentation{Apply: true, Order: 1}, d.Sheets[0].Columns[0].ShowInResults)
+	require.Equal(t, d.Sheets[0].Columns[0].ShowInResults, d.Sheets[0].Columns[1].ShowInResults)
+	canonical, err := json.Marshal(d)
+	require.NoError(t, err)
+	_, err = DecodeDraft(canonical)
+	require.ErrorContains(t, err, "show_in_results order 1 is shared by columns first and second")
 }

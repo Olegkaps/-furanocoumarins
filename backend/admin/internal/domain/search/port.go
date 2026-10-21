@@ -1,6 +1,7 @@
 package search
 
 import (
+	"admin/internal/pkg/metadata"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -8,11 +9,16 @@ import (
 
 // ColumnMeta describes a table column exposed to clients.
 type ColumnMeta struct {
-	Column         string `json:"column" example:"species"`
-	Name           string `json:"name" example:"Species"`
-	Type           string `json:"type" example:"text search"`
-	Description    string `json:"description" example:"Plant species name"`
-	EntityCountKey string `json:"entity_count_key,omitempty" example:"species"`
+	Column             string                `json:"column" example:"species"`
+	Name               string                `json:"name" example:"Species"`
+	Type               string                `json:"type" example:"text search"`
+	Description        string                `json:"description" example:"Plant species name"`
+	EntityCountKey     string                `json:"entity_count_key,omitempty" example:"species"`
+	Search             metadata.Presentation `json:"search"`
+	ShowInResults      metadata.Presentation `json:"show_in_results"`
+	ShowOnChemicalPage metadata.Presentation `json:"show_on_chemical_page"`
+	ShowOnSpeciesPage  metadata.Presentation `json:"show_on_species_page"`
+	Hidden             bool                  `json:"hidden"`
 }
 
 // TableVersion identifies the currently active table for cache keys.

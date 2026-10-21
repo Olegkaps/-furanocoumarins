@@ -136,6 +136,16 @@ editors modify the same document. Physical column types are text and text sets;
 search, result placement, SMILES, references and classification are semantics,
 not extra SQL types. Set autocomplete values come from stored rows through the backend, never from metadata choices. New imports store bare set declarations in runtime metadata; legacy choices remain readable in original declarations and immutable definitions.
 
+Presentation fields `search`, `show_in_results`, `show_on_chemical_page`, and
+`show_on_species_page` use `{ "apply": boolean, "order": positive integer }`.
+Orders are one-based and independent per view; ties preserve source order.
+Historical reads normalize boolean fields and zero-based `result_order` without
+rewriting stored versions or dataset pins. New drafts and the UI use only the
+object format; newly published definitions persist it. Runtime views and editor
+previews share the same placement and ordering rules. Runtime settings come from
+the pinned dataset definition. `hidden` suppresses presentation while preserving
+the saved per-view settings; explicit page exclusions have no source-row fallback.
+
 The editor lives at `/admin/metadata`; `/admin` only fetches the latest version
 for uploads. Its draft previews project the sheets reachable from `main` into
 search, observation results, entity panels, and classification. Preview values
@@ -328,12 +338,15 @@ The active dataset and persisted bibliography generation identify a rebuildable
 index. Recheck that identity before returning results; never serve suggestions
 from a previously active dataset. Cold rebuilds are bounded and exclusive; warm
 text searches can run concurrently. PostgreSQL remains the scientific source.
-Successful imports prebuild autocomplete without activating the dataset. Keep
+Imports wait for SQL indexes, autocomplete and persistent structure fingerprints
+before becoming Ready, without activating the dataset. An index failure leaves
+the import Broken and ineligible for activation; the previous active dataset is
+unchanged. Keep
 only the active index and the latest prepared inactive index; activation reuses
 the matching prepared generation. Startup and bibliography changes warm the
 active index. Cold requests schedule the bounded background build and return
-retryable Busy instead of building under their HTTP deadline. Index failures do
-not change scientific import readiness; shutdown cancels and joins the builder.
+retryable Busy instead of building under their HTTP deadline. Shutdown cancels
+and joins the builder and releases current and queued import waiters.
 
 `internal/chemistry` calls native RDKit through cgo. Production and test images
 use Debian and compile with the `rdkit` build tag. A build without native RDKit
@@ -349,8 +362,9 @@ replacing it. Do not call the uninterruptible native matcher in HTTP goroutines.
 
 Structure requests screen against persistent PostgreSQL candidate fingerprints,
 not Bleve entries. Schema initialization creates the version catalog, candidate
-table, four GIN indexes and fallback index. First use starts a bounded atomic
-background backfill and returns retryable Busy until publication; replicas
+table, four GIN indexes and fallback index. New imports build fingerprints before
+Ready. Historical datasets missing the current generation start a bounded atomic
+background backfill on first use and return retryable Busy until publication; replicas
 serialize builds with an advisory lock. Dataset deletion cascades to its index.
 Scientific datasets are immutable: dataset version plus FingerprintVersion
 identifies chemistry generations; bibliography edits must not invalidate them.

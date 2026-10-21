@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { mockSavedSearches } from "./search-request";
+import { columnViews } from "./metadata-fixture";
 
 const metadata = [
-  { column: "taxon", name: "Species", type: "search clas[0] specie" },
-  { column: "parent", name: "Genus", type: "search clas[1] specie" },
-  { column: "hidden", name: "Hidden species", type: "clas[0][other] specie" },
+  { column: "taxon", name: "Species", type: "search clas[0] specie", ...columnViews({ search: true, order: 1 }) },
+  { column: "parent", name: "Genus", type: "search clas[1] specie", ...columnViews({ search: true, order: 2 }) },
+  { column: "hidden", name: "Hidden species", type: "clas[0][other] specie", ...columnViews({ order: 3 }) },
 ];
 const combined = "__classification_name";
 const genus = { column: "parent", type: metadata[1].type, value: "Angelica" };
@@ -59,7 +60,7 @@ test("typed full name works without choosing a suggestion", async ({ page }) => 
 });
 
 test("hidden or missing ranks do not create combined option", async ({ page }) => {
-  await page.route("**/metadata", route => route.fulfill({ json: { metadata: [metadata[0], { ...metadata[1], type: "clas[1] specie" }] } }));
+  await page.route("**/metadata", route => route.fulfill({ json: { metadata: [metadata[0], { ...metadata[1], search: { apply: false, order: 2 } }] } }));
   await page.goto("/search");
   await page.getByText("Choose columns (1)", { exact: true }).click();
   await page.locator("summary").filter({ hasText: /^Species / }).click();
@@ -92,7 +93,7 @@ test("identical labels in different classification systems retain distinct selec
 
 for (const operator of ["OR", "AND"]) {
 test(`selected values and remaining input combine with ${operator}`, async ({ page }) => {
-  const extra = { column: "radicals", name: "Radicals", type: "search set chemical" };
+  const extra = { column: "radicals", name: "Radicals", type: "search set chemical", ...columnViews({ search: true, order: 4 }) };
   await page.route("**/metadata", route => route.fulfill({ json: { metadata: [...metadata, extra] } }));
   await page.route("**/autocomplete?*", route => route.fulfill({ json: { suggestions: [
     { column: combined, show_name: "genus + species", value: "Angelica archangelica", conditions: [species, genus] },

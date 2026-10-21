@@ -25,7 +25,7 @@ type ChemicalFamily = {
 
 export function ChemicalFamilyPanel({ family }: { family: ChemicalFamily }) {
   const nameColumn = family.columns.find(column => hasMetadataTypeToken(column.type, "list_name")) ?? family.columns.find(column => column.column === "names" || column.column === "trivial_names");
-  const smilesColumn = family.columns.find(column => hasMetadataTypeToken(column.type, "SMILES"));
+  const smilesColumn = family.columns.find(column => !column.hidden && hasMetadataTypeToken(column.type, "SMILES"));
   const foundMembers = family.items.filter(member => member.has_observations);
   return <details className="chemical-family">
     <summary title="Records with observations / stored family records">Stereoisomers · Found {foundMembers.length} of {family.items.length}</summary>
@@ -72,7 +72,7 @@ function smilesCanvasId(smiles: string): string {
 }
 
 function sourceSmiles(source: SourceEntityRecord | null): string | null {
-  const column = source?.columns.find(item => /(?:^|\s)SMILES(?:\s|$)/.test(item.type));
+  const column = source?.columns.find(item => !item.hidden && hasMetadataTypeToken(item.type, "SMILES"));
   if (!column) return null;
   return String(source!.item[column.column] ?? "").trim() || null;
 }

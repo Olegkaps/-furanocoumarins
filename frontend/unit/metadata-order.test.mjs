@@ -1,14 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareMetadataResultTypes } from "../src/shared/metadataType.mjs";
+import { metadataViewApplies, orderMetadataColumns } from "../src/shared/metadataViews.mjs";
 
-test("result positions sort numerically regardless of preceding modifiers", () => {
-  const types = ["table_10", "search table_2", "SMILES table_0", "table_"];
-  assert.deepEqual(types.sort(compareMetadataResultTypes), ["SMILES table_0", "search table_2", "table_10", "table_"]);
+test("each view has its own numeric order and ties preserve source order", () => {
+  const columns = [
+    { column: "zeta", search: { apply: true, order: 10 }, show_in_results: { apply: true, order: 1 } },
+    { column: "alpha", search: { apply: true, order: 2 }, show_in_results: { apply: true, order: 3 } },
+    { column: "beta", search: { apply: true, order: 2 }, show_in_results: { apply: true, order: 2 } },
+  ];
+  const before = structuredClone(columns);
+  assert.deepEqual(orderMetadataColumns(columns, "search").map(column => column.column), ["alpha", "beta", "zeta"]);
+  assert.deepEqual(orderMetadataColumns(columns, "show_in_results").map(column => column.column), ["zeta", "beta", "alpha"]);
+  assert.deepEqual(columns, before);
 });
 
-test("unpositioned metadata retains legacy ordering and ignores modifier contents", () => {
-  assert.equal(compareMetadataResultTypes("table_", "table_"), 0);
-  assert.ok(compareMetadataResultTypes("table_2", "link[https://example.test/table_0/%s] table_") < 0);
-  assert.ok(compareMetadataResultTypes("search table_", "table_") < 0);
+test("hidden overrides enabled views while false hidden retains explicit choices", () => {
+  for (const name of ["search", "show_in_results", "show_on_chemical_page", "show_on_species_page"]) {
+    assert.equal(metadataViewApplies({ hidden: true, [name]: { apply: true, order: 1 } }, name), false);
+    assert.equal(metadataViewApplies({ hidden: false, [name]: { apply: true, order: 1 } }, name), true);
+    assert.equal(metadataViewApplies({ [name]: { apply: false, order: 1 } }, name), false);
+    assert.equal(metadataViewApplies({ [name]: true }, name), false);
+  }
 });

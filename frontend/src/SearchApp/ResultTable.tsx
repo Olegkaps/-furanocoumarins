@@ -26,7 +26,8 @@ import { substancePagePath } from "../shared/substanceUrl";
 import { taxonPath, type TaxonLink } from "../TaxonPage/taxonPage";
 import { QueryCompareBar, type CompareSeries } from "./QueryCompareBar";
 import { CitationPopover } from "../shared/ui/CitationPopover";
-import { compareMetadataResultTypes, getMetadataTypeModifier, hasMetadataTypeToken } from "../shared/metadataType";
+import { getMetadataTypeModifier, hasMetadataTypeToken } from "../shared/metadataType";
+import { metadataViewApplies, orderMetadataColumns } from "../shared/metadataViews";
 import { detailMeta, type Metadata } from "./entityPageDetails";
 import { inspectComparePayloads } from "../shared/schemaGuard";
 import { resultGroupIdentity, resultRowIdentity } from "./resultRowIdentity";
@@ -113,7 +114,11 @@ function groupingFromResponses(responses: Array<{ entity_groups?: EntityGroups }
     for (const kind of ["chemical", "specie"] as const) {
       const group = kind === "chemical" ? response.entity_groups?.chemical : response.entity_groups?.species;
       if (!group) continue;
-      if (metadata[kind].length === 0) metadata[kind] = group.columns.map(detailMeta);
+      if (metadata[kind].length === 0) metadata[kind] = orderMetadataColumns(group.columns, "show_in_results").map(column => {
+        const parsed = detailMeta(column);
+        parsed.is_ignore = !metadataViewApplies(column, "show_in_results");
+        return parsed;
+      });
       for (const item of group.items) {
         const id = rowValue(item[group.primary_column]).trim();
         if (id && !representatives[kind].has(id)) representatives[kind].set(id, new Map(Object.entries(item).map(([key, value]) => [key, rowValue(value)])));
@@ -912,7 +917,7 @@ export function RankedSelectList({
 }
 
 function DetailAttributeTable({ meta, row, kind }: { meta: DataMeta[]; row: Map<string, string>; kind: "chemical" | "specie" }) {
-  return <EntityDetailTable meta={meta.filter(column => kind === "chemical" ? column.is_chemical && column.type !== "smiles" : column.is_specie)} row={row} />;
+  return <EntityDetailTable meta={meta.filter(column => !column.is_ignore && (kind === "chemical" ? column.is_chemical && column.type !== "smiles" : column.is_specie))} row={row} />;
 }
 
 function SidePanel({
@@ -1045,7 +1050,7 @@ function ResultsWorkspace({
   seriesRowSets: CompareRowSetInput[];
   grouping: Grouping;
 }) {
-  const smilesMeta = meta.find((m) => m.type === "smiles");
+  const smilesMeta = meta.find((m) => m.type === "smiles" && !m.is_hidden);
   const smilesKey = smilesMeta?.name ?? "";
   const [hoveredChemical, setHoveredChemical] = useState("");
   const [hoveredSpecie, setHoveredSpecie] = useState("");
@@ -1792,14 +1797,7 @@ function ResultTableOrNull({
     let chemical_count_key = "";
     let species_count_key = "";
 
-    const metadata = [...response["metadata"]].sort(
-      (
-        meta_1: { [index: string]: any },
-        meta_2: { [index: string]: any },
-      ) => {
-        return compareMetadataResultTypes(meta_1["type"], meta_2["type"]);
-      },
-    );
+    const metadata = orderMetadataColumns(response["metadata"], "show_in_results");
     metadata.forEach((meta_item: { [index: string]: any }) => {
       const data_name = meta_item["column"];
       let data_type = "";
@@ -1847,7 +1845,7 @@ function ResultTableOrNull({
       // Result placement is opt-in. Classification still carries its rank and
       // source metadata when selected, but must not leak every taxonomy column
       // into result-side entity panels merely because it is classification.
-      if (!hasMetadataTypeToken(full_type, "table_")) {
+      if (!metadataViewApplies(meta_item, "show_in_results")) {
         group_type = "ignore";
       }
       data_meta.push(
@@ -1861,10 +1859,11 @@ function ResultTableOrNull({
           {
             isListName: hasMetadataTypeToken(full_type, "list_name"),
             classificationLevel, classificationTag,
-            showOnChemicalPage: hasMetadataTypeToken(full_type, "chemical_page"),
-            showOnSpeciesPage: hasMetadataTypeToken(full_type, "species_page"),
+            showOnChemicalPage: metadataViewApplies(meta_item, "show_on_chemical_page"),
+            showOnSpeciesPage: metadataViewApplies(meta_item, "show_on_species_page"),
             isPrimary: hasMetadataTypeToken(full_type, "primary"),
             isKeyColumn: hasMetadataTypeToken(full_type, "keycolumn"),
+            hidden: meta_item.hidden,
             entityKind,
           },
         ),

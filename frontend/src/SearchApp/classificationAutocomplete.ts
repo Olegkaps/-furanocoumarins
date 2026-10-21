@@ -1,15 +1,16 @@
 import { getMetadataTypeModifier, hasMetadataTypeToken, isChemicalNameList } from "../shared/metadataType";
 import { searchLiteral } from "./compareQueries";
+import { metadataViewApplies, type MetadataViews } from "../shared/metadataViews";
 
 export const classificationColumn = "__classification_name";
-export type SearchColumn = { column: string; type: string; name?: string; show_name?: string };
+export type SearchColumn = Partial<MetadataViews> & { column: string; type: string; name?: string; show_name?: string };
 export type ClassificationCondition = { column: string; type: string; value: string };
 
 export function classificationRanks(columns: SearchColumn[]): SearchColumn[][] {
   if (columns.some(c => c.column === classificationColumn)) return [];
   const tags = new Map<string, SearchColumn[][]>();
   for (const column of columns) {
-    if (!hasMetadataTypeToken(column.type, "search")) continue;
+    if (!metadataViewApplies(column, "search")) continue;
     const args = getMetadataTypeModifier(column.type, "clas");
     if (!args || !/^\d+$/.test(args[0]) || Number(args[0]) > 1) continue;
     const ranks = tags.get(args[1] ?? "") ?? [[], []];
@@ -27,6 +28,7 @@ export function withClassificationColumn(columns: SearchColumn[], displayName?: 
       column: classificationColumn,
       show_name: displayName || ranks[0].map(column => column.show_name || column.name || column.column).join(" + "),
       type: "search specie",
+      search: { apply: true, order: Math.max(0, ...columns.map(column => column.search?.order ?? 0)) + 1 },
     }]
     : columns;
 }

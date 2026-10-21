@@ -18,6 +18,12 @@
 .metadata-flags { display: flex; flex-wrap: wrap; gap: .75rem 1.2rem; margin: 1rem 0; }
 .metadata-flags label { flex-direction: row; align-items: center; }
 .metadata-flags input { width: 1rem; height: 1rem; }
+.metadata-view-settings { display: flex; flex-direction: column; gap: .45rem; margin: .75rem 0; }
+.metadata-view-settings fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.metadata-view-settings label { display: flex; flex-direction: row; align-items: center; gap: .4rem; margin: 0; }
+.metadata-view-settings input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; }
+.metadata-view-settings .metadata-view-order { margin-left: auto; font-size: .85rem; }
+.metadata-editor .metadata-view-order input { width: 4.5rem; padding: .25rem .4rem; }
 .metadata-column-body > button { margin-top: .75rem; }
 .metadata-json-tools { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; gap: .5rem; }
 .metadata-json-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 24px; height: 26px; padding: 0; color: var(--color-ink); background: transparent; border: 1px solid transparent; border-radius: 3px; font: inherit; font-size: 12px; cursor: pointer; }

@@ -47,15 +47,16 @@ func TestAutocompletePostgresStructureFullResults(t *testing.T) {
 	_, err = db.Exec("INSERT INTO " + mustPGTable(t, table.TableData) + " (id,structures) VALUES ('null-structure',NULL)")
 	require.NoError(t, err)
 	require.NoError(t, store.pgCreateAndBatchInsert(table.TableSpecies, []string{"name TEXT"}, []string{"name"}, nil))
-	require.NoError(t, store.pgSetTableOk(table))
+	// An imported dataset must already have its persistent generation before
+	// readiness is published, even though it has never been activated.
+	require.NoError(t, (&postgresImporter{store: store}).SetTableOk(table))
+	var importedRevision string
+	require.NoError(t, db.QueryRow("SELECT revision FROM chemdb.structure_index_versions WHERE dataset=$1", table.TableData).Scan(&importedRevision))
+	require.Contains(t, importedRevision, structureFeatureVersion)
 	require.NoError(t, store.pgActivateTable(stamp))
-	// A newly activated dataset builds on demand without restarting the store.
 	dataset, _, revision, err := store.structureVersion(ctx)
 	require.NoError(t, err)
-	require.ErrorIs(t, store.ensureStructureIndex(ctx, dataset, revision), chemistry.ErrBusy)
-	require.Eventually(t, func() bool {
-		return store.ensureStructureIndex(ctx, dataset, revision) == nil
-	}, 20*time.Second, 20*time.Millisecond)
+	require.NoError(t, store.ensureStructureIndex(ctx, dataset, revision))
 	var originalRevision string
 	var originalID int64
 	require.NoError(t, db.QueryRow("SELECT revision FROM chemdb.structure_index_versions WHERE dataset=$1", table.TableData).Scan(&originalRevision))

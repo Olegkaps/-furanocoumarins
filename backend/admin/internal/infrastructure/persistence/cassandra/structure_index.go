@@ -88,6 +88,10 @@ func (s *Store) structureVersion(ctx context.Context) (string, string, string, e
 // BuildStructureIndex atomically publishes a complete persistent generation.
 // Failed/interrupted builds roll back; replicas serialize builds with a DB lock.
 func (s *Store) BuildStructureIndex(ctx context.Context) error {
+	return s.buildStructureIndex(ctx, nil)
+}
+
+func (s *Store) buildStructureIndex(ctx context.Context, stamp *time.Time) error {
 	batchTimeout, err := structureIndexTimeout("FURANO_STRUCTURE_BATCH_TIMEOUT", 30*time.Second)
 	if err != nil {
 		return err
@@ -99,7 +103,13 @@ func (s *Store) BuildStructureIndex(ctx context.Context) error {
 	defer func() { _ = tx.Rollback() }()
 	var dataset, meta, revision string
 	var owner time.Time
-	err = tx.QueryRowContext(ctx, `SELECT table_data,table_meta,created_at,created_at::text||':'||version FROM chemdb.tables WHERE is_active AND is_ok`).Scan(&dataset, &meta, &owner, &revision)
+	query := `SELECT table_data,table_meta,created_at,created_at::text||':'||version FROM chemdb.tables WHERE is_active AND is_ok`
+	var args []any
+	if stamp != nil {
+		query = `SELECT table_data,table_meta,created_at,created_at::text||':'||version FROM chemdb.tables WHERE created_at=$1`
+		args = append(args, *stamp)
+	}
+	err = tx.QueryRowContext(ctx, query+` FOR SHARE`, args...).Scan(&dataset, &meta, &owner, &revision)
 	if err != nil {
 		return err
 	}
@@ -226,10 +236,25 @@ func (s *Store) ensureStructureIndex(ctx context.Context, dataset, revision stri
 		return nil
 	}
 	if s.structureBuild.TryLock() {
+		s.autocompleteMu.Lock()
+		if s.autocompleteClosed {
+			s.autocompleteMu.Unlock()
+			s.structureBuild.Unlock()
+			return context.Canceled
+		}
+		buildCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		done := make(chan struct{})
+		s.structureCancel, s.structureDone = cancel, done
+		s.autocompleteMu.Unlock()
 		go func() {
 			defer s.structureBuild.Unlock()
+			defer func() {
+				s.autocompleteMu.Lock()
+				s.structureCancel, s.structureDone = nil, nil
+				close(done)
+				s.autocompleteMu.Unlock()
+			}()
 			started := time.Now()
-			buildCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			defer cancel()
 			if err := s.BuildStructureIndex(buildCtx); err != nil && !errors.Is(err, chemistry.ErrBusy) {
 				log.Printf("structure index build failed after %s (total timeout 30m): %v", time.Since(started), err)

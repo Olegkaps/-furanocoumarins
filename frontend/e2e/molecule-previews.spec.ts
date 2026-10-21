@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { mockSavedSearches } from "./search-request";
+import { columnViews } from "./metadata-fixture";
 
 const molecule = "O=c1ccc2cc3occc3cc2o1";
 const metadata = [
-  { column: "smiles", show_name: "Chemical structure", type: "chemical SMILES" },
-  { column: "name", show_name: "Chemical name", type: "chemical search" },
+  { column: "smiles", show_name: "Chemical structure", type: "chemical SMILES", ...columnViews({ search: true, order: 1 }) },
+  { column: "name", show_name: "Chemical name", type: "chemical search", ...columnViews({ search: true, order: 2 }) },
 ];
 test.beforeEach(async ({ page }) => {
   await mockSavedSearches(page);

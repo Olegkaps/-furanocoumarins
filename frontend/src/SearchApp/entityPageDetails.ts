@@ -1,10 +1,12 @@
 import DataMeta from "./DataMeta";
 import { getMetadataTypeModifier, hasMetadataTypeToken } from "../shared/metadataType";
+import { metadataViewApplies, orderMetadataColumns, type MetadataViews } from "../shared/metadataViews";
 
-export type Metadata = { column: string; name: string; description: string; type: string };
+export type Metadata = Partial<MetadataViews> & { column: string; name: string; description: string; type: string };
 export type MetadataResponse = { metadata: Metadata[]; timestamp: string };
 export type SearchResponse = { metadata: Metadata[]; data: Array<Record<string, unknown>>; timestamp: string };
 const entityPageFieldLimit = 7;
+const entityViews = { chemical: "show_on_chemical_page", species: "show_on_species_page" } as const;
 
 type SpeciesFallback = { target: string; sources: string[] };
 
@@ -17,41 +19,22 @@ export function detailMeta(item: Metadata): DataMeta {
   const rendered = link ? "link" : classification ? "clas" : hasMetadataTypeToken(type, "SMILES") ? "smiles" : hasMetadataTypeToken(type, "ref[]") ? "reference" : "";
   return new DataMeta(rendered, item.column, item.name, item.description, link?.[0] ?? "", hasMetadataTypeToken(type, "chemical") ? "chemical" : hasMetadataTypeToken(type, "specie") || classification ? "specie" : "ignore", {
     isListName: hasMetadataTypeToken(type, "list_name"), classificationLevel, classificationTag,
-    showOnChemicalPage: hasMetadataTypeToken(type, "chemical_page"),
-    showOnSpeciesPage: hasMetadataTypeToken(type, "species_page"),
+    showOnChemicalPage: metadataViewApplies(item, "show_on_chemical_page"),
+    showOnSpeciesPage: metadataViewApplies(item, "show_on_species_page"),
   });
 }
 
 export function entityPageColumns(metadata: Metadata[], kind: "chemical" | "species"): DataMeta[] {
-  const columns = metadata.map(detailMeta).filter(column => kind === "chemical" ? column.show_on_chemical_page : column.show_on_species_page);
-  return sortEntityColumns(kind, columns);
-}
-
-function sortEntityColumns(kind: "chemical" | "species", columns: DataMeta[]): DataMeta[] {
-  if (kind !== "species") return columns;
-  return columns.sort((left, right) => {
-    const leftRank = left.classification_level;
-    const rightRank = right.classification_level;
-    if (leftRank !== null && rightRank !== null && leftRank !== rightRank) return rightRank - leftRank;
-    if (leftRank !== null && rightRank === null) return -1;
-    if (leftRank === null && rightRank !== null) return 1;
-    return 0;
-  });
+  const view = entityViews[kind];
+  return orderMetadataColumns(metadata.filter(column => metadataViewApplies(column, view)), view).map(detailMeta);
 }
 
 export type SourceEntityRecord = { kind: "chemicals" | "species"; columns: Metadata[]; item: Record<string, unknown> };
 
-// Catalog-only records have no joined observation. Show configured page fields
-// plus the source identity/search fields so the page remains useful even when
-// a legacy definition did not mark its title or identifier for that page.
+// Catalog-only records follow the same page settings as joined records.
 export function sourceEntityPageDetails(record: SourceEntityRecord, kind: "chemical" | "species"): { meta: DataMeta[]; row: Map<string, string> } | null {
-  const meta = sortEntityColumns(kind, record.columns
-    .filter(column => !hasMetadataTypeToken(column.type, "invisible"))
-    .filter(column => {
-      const pageField = kind === "chemical" ? hasMetadataTypeToken(column.type, "chemical_page") : hasMetadataTypeToken(column.type, "species_page");
-      return pageField || hasMetadataTypeToken(column.type, "primary") || hasMetadataTypeToken(column.type, "search");
-    })
-    .map(detailMeta));
+  const view = entityViews[kind];
+  const meta = orderMetadataColumns(record.columns.filter(column => metadataViewApplies(column, view)), view).map(detailMeta);
   const row = new Map(Object.entries(record.item).map(([name, value]) => [name, Array.isArray(value) ? value.join(", ") : String(value ?? "")]));
   return meta.some(column => {
     const value = row.get(column.name) ?? "";

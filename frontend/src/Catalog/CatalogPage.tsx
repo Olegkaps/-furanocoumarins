@@ -7,10 +7,11 @@ import { cachedCatalogCountRequest, catalogPageNumber, recordTitle, rememberCata
 import { MoleculePreview } from "../SearchApp/MoleculePreview";
 import { chemicalPagePath } from "../shared/substanceUrl";
 import { speciesPagePath } from "../TaxonPage/taxonPage";
+import type { Metadata } from "../SearchApp/entityPageDetails";
 import "./CatalogPage.css";
 
 type CatalogKind = "chemicals" | "species";
-type CatalogColumn = { column: string; name: string; type: string; description: string };
+type CatalogColumn = Metadata;
 type CatalogResponse = {
   kind: CatalogKind;
   page_size: number;
@@ -58,7 +59,7 @@ function columnValue(columns: CatalogColumn[], item: Record<string, unknown>, ma
 
 function SourceCard({ kind, columns, primaryColumn, item }: { kind: CatalogKind; columns: CatalogColumn[]; primaryColumn: string; item: Record<string, unknown> }) {
   const title = recordTitle(kind, columns, item);
-  const smiles = columnValue(columns, item, (column) => /(?:^|\s)SMILES(?:\s|$)/i.test(column.type) || column.column.toLowerCase() === "smiles");
+  const smiles = columnValue(columns, item, (column) => !column.hidden && (/(?:^|\s)SMILES(?:\s|$)/i.test(column.type) || column.column.toLowerCase() === "smiles"));
   const id = textValue(item[primaryColumn]);
   const destination = id ? kind === "chemicals" ? chemicalPagePath(id) : speciesPagePath(id) : undefined;
   return <article className="catalog-card">

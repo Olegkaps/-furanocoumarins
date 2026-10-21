@@ -116,6 +116,7 @@ class DataMeta {
   show_on_species_page: boolean
   is_primary: boolean
   is_key_column: boolean
+  is_hidden: boolean
   entity_kind: "chemical" | "specie" | ""
 
   constructor(
@@ -125,7 +126,7 @@ class DataMeta {
     description: string,
     data: string,
     group_type: string,
-    options: { isListName?: boolean; classificationLevel?: number | null; classificationTag?: string | null; showOnChemicalPage?: boolean; showOnSpeciesPage?: boolean; isPrimary?: boolean; isKeyColumn?: boolean; entityKind?: "chemical" | "specie" | "" } = {},
+    options: { isListName?: boolean; classificationLevel?: number | null; classificationTag?: string | null; showOnChemicalPage?: boolean; showOnSpeciesPage?: boolean; isPrimary?: boolean; isKeyColumn?: boolean; hidden?: boolean; entityKind?: "chemical" | "specie" | "" } = {},
   ) {
     // TO DO: validate type
     this.type = type
@@ -144,6 +145,7 @@ class DataMeta {
     this.show_on_species_page = options.showOnSpeciesPage ?? false
     this.is_primary = options.isPrimary ?? false
     this.is_key_column = options.isKeyColumn ?? false
+    this.is_hidden = options.hidden ?? false
     this.entity_kind = options.entityKind ?? ""
   }
 

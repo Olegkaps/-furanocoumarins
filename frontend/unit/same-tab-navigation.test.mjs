@@ -1,5 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { defaultMetadataViews } from "../src/shared/metadataViews.mjs";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -61,10 +62,10 @@ const { useCompareSeries } = await server.ssrLoadModule("/src/SearchApp/QueryCom
 const { setFixture } = await server.ssrLoadModule("virtual:navigation-comparison");
 
 const metadata = [
-  { column: "chemical", name: "Chemical", type: "table_chemical keycolumn", description: "" },
-  { column: "smiles", name: "SMILES", type: "SMILES chemical", description: "" },
-  { column: "species", name: "Species", type: "table_specie keycolumn clas[0]", description: "" },
-  { column: "ref", name: "Reference", type: "table_0 ref[]", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "chemical", name: "Chemical", type: "table_chemical keycolumn", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "smiles", name: "SMILES", type: "SMILES chemical", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species", name: "Species", type: "table_specie keycolumn clas[0]", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "ref", name: "Reference", type: "table_0 ref[]", description: "" },
 ];
 const row = (chemical, species) => ({ chemical, species, smiles: "CCO", ref: "paper-1" });
 const data = [row("one", "first"), row("two", "second")];

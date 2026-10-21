@@ -24,7 +24,7 @@ func classificationAutocompletePairs(metas []autocomplete.Suggestion) [][2]autoc
 			return nil
 		}
 		c, err := metadata.ColumnFromLegacy([]string{"", m.Column, m.Type, "", ""})
-		if err != nil || !c.Search || c.Classification == nil || c.Classification.Level < 0 || c.Classification.Level > 1 {
+		if err != nil || !c.Search.Apply || c.Classification == nil || c.Classification.Level < 0 || c.Classification.Level > 1 {
 			continue
 		}
 		ranks := groups[c.Classification.Tag]

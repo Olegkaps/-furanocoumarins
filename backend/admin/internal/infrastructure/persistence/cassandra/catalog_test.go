@@ -133,7 +133,8 @@ func TestSourceCatalogRecordUsesOnlyDeclaredColumns(t *testing.T) {
 	require.NoError(t, err)
 	defer db.Close()
 	store := NewPostgresStore(db)
-	table := &Table{TableData: "chemdb.data_fixture", TableSpecies: "chemdb.species_fixture"}
+	pinnedVersion := int64(7)
+	table := &Table{TableData: "chemdb.data_fixture", TableSpecies: "chemdb.species_fixture", MetadataVersion: &pinnedVersion}
 	physical := SourceTableName(table.TableData, "structures")
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT to_regclass($1) IS NOT NULL`)).
@@ -143,6 +144,8 @@ func TestSourceCatalogRecordUsesOnlyDeclaredColumns(t *testing.T) {
 		WithArgs("structures").
 		WillReturnRows(sqlmock.NewRows([]string{"physical_table", "entity_kind", "primary_column", "columns_json", "name_order"}).
 			AddRow(physical, "chemicals", "chemical_id", `[["structures","chemical_id","primary","Identifier","ID"],["structures","smiles","SMILES chemical_page","","SMILES"]]`, ""))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT document FROM chemdb.metadata_versions WHERE version=$1`)).WithArgs(pinnedVersion).
+		WillReturnRows(sqlmock.NewRows([]string{"document"}).AddRow(`{"sheets":[{"name":"structures","columns":[{"name":"chemical_id","data_type":"text","primary_key":true},{"name":"smiles","data_type":"text","hidden":true,"show_on_chemical_page":{"apply":true,"order":7}}]}]}`))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT row_to_json(source_row)::text FROM (SELECT * FROM ` + mustPGTable(t, physical) + ` WHERE "smiles"=$1 LIMIT 1) source_row`)).
 		WithArgs("CCO").
 		WillReturnRows(sqlmock.NewRows([]string{"row"}).AddRow(`{"chemical_id":"unjoined-2","smiles":"CCO"}`))
@@ -151,6 +154,9 @@ func TestSourceCatalogRecordUsesOnlyDeclaredColumns(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "unjoined-2", record.Item["chemical_id"])
 	require.Equal(t, "chemical_id", record.PrimaryColumn)
+	require.True(t, record.Columns[1].ShowOnChemicalPage.Apply)
+	require.Equal(t, 7, record.Columns[1].ShowOnChemicalPage.Order, "unjoined details use the dataset's pinned presentation order")
+	require.True(t, record.Columns[1].Hidden, "runtime carries the override without destroying the saved page choice")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

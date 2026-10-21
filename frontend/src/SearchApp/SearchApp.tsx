@@ -29,8 +29,9 @@ import { StructureDrawer } from "./StructureDrawer";
 import { MoleculePreview } from "./MoleculePreview";
 import { usePublicConfig } from "../shared/publicConfig";
 import { ClassificationAutocompleteNote } from "./ClassificationAutocompleteNote";
+import { metadataViewApplies, orderMetadataColumns, type MetadataViews } from "../shared/metadataViews";
 import { createSavedSearch, savedSearchFallback } from "./SavedSearchWorkspace";
-export type SearchColumn = {
+export type SearchColumn = Partial<MetadataViews> & {
   column: string;
   name?: string;
   show_name?: string;
@@ -86,18 +87,14 @@ function group(column: SearchColumn) {
 }
 
 export function searchableMetadataColumns(metadataColumns: SearchColumn[]) {
-  return metadataColumns.filter(column =>
-    hasMetadataTypeToken(column.type, "search") ||
-    hasMetadataTypeToken(column.type, "SMILES") ||
-    hasMetadataTypeToken(column.type, "ref[]"),
-  );
+  return orderMetadataColumns(metadataColumns.filter(column => !column.hidden && (metadataViewApplies(column, "search") || hasMetadataTypeToken(column.type, "SMILES"))), "search");
 }
 
 export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classificationLabel, columnLabel, columnAction, externalError = "", submitting = false }: SearchFormProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const columns = useMemo(
-    () => withClassificationColumn(metadataColumns, classificationLabel),
+    () => withClassificationColumn(orderMetadataColumns(metadataColumns, "search"), classificationLabel),
     [metadataColumns, classificationLabel],
   );
   const [value, setValue] = useState("");

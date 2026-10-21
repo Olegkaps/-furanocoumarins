@@ -1,13 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { mockSavedSearches } from "./search-request";
+import { columnViews } from "./metadata-fixture";
 
 const metadata = [
-  { column: "species", name: "Species name", type: "search specie" },
-  { column: "family", name: "Family", type: "specie clas[7]" },
-  { column: "name", name: "Chemical name", type: "search chemical" },
-  { column: "formula", name: "Formula", type: "search chemical" },
-  { column: "smiles", name: "Structure", type: "chemical SMILES" },
-  { column: "ref", name: "Publication", type: "search set ref[]" },
+  { column: "species", name: "Species name", type: "search specie", ...columnViews({ search: true, order: 1 }) },
+  { column: "family", name: "Family", type: "specie clas[7]", ...columnViews({ order: 2 }) },
+  { column: "name", name: "Chemical name", type: "search chemical", ...columnViews({ search: true, order: 3 }) },
+  { column: "formula", name: "Formula", type: "search chemical", ...columnViews({ search: true, order: 4 }) },
+  { column: "smiles", name: "Structure", type: "chemical SMILES", ...columnViews({ search: true, order: 5 }) },
+  { column: "ref", name: "Publication", type: "search set ref[]", ...columnViews({ search: true, order: 6 }) },
 ];
 test.beforeEach(async ({ page }) => {
   await mockSavedSearches(page);
@@ -217,6 +218,7 @@ test("all-columns search supports catalogs larger than the explicit-filter limit
     column: `column${index}`,
     name: `Column ${index}`,
     type: "search chemical",
+    ...columnViews({ search: true, order: index + 1 }),
   }));
   await page.route("**/metadata", (route) =>
     route.fulfill({ json: { metadata: largeCatalog } }),

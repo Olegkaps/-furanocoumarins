@@ -86,6 +86,26 @@ func (s *Store) withAutocompleteDataset(ctx context.Context, columns []string, e
 // The channel closes when queued work drains; build failures are logged.
 func (s *Store) WarmAutocomplete() <-chan struct{} { return s.scheduleAutocomplete(nil) }
 
+type importIndexBuild struct {
+	stamp  time.Time
+	result chan error
+}
+
+// Import readiness waits for this dataset's actual build result, rather than
+// the background warmer's notification that its queue has drained.
+func (s *Store) prepareImportIndexes(stamp time.Time) error {
+	job := importIndexBuild{stamp: stamp, result: make(chan error, 1)}
+	s.autocompleteMu.Lock()
+	if s.autocompleteClosed {
+		s.autocompleteMu.Unlock()
+		return context.Canceled
+	}
+	s.importIndexPending = append(s.importIndexPending, job)
+	s.startAutocompleteBuild()
+	s.autocompleteMu.Unlock()
+	return <-job.result
+}
+
 func (s *Store) scheduleAutocomplete(stamp *time.Time) <-chan struct{} {
 	if s.db == nil {
 		done := make(chan struct{})
@@ -105,26 +125,48 @@ func (s *Store) scheduleAutocomplete(stamp *time.Time) <-chan struct{} {
 		copy := *stamp
 		s.autocompletePending = &copy
 	}
+	s.startAutocompleteBuild()
+	return s.autocompleteDone
+}
+
+// Called with autocompleteMu held; one worker bounds all Bleve builds.
+func (s *Store) startAutocompleteBuild() {
 	if s.autocompleteDone != nil {
-		return s.autocompleteDone
+		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.autocompleteCancel = cancel
 	s.autocompleteDone = make(chan struct{})
 	go s.buildAutocomplete(ctx)
-	return s.autocompleteDone
 }
 
 func (s *Store) buildAutocomplete(ctx context.Context) {
 	for {
 		s.autocompleteMu.Lock()
+		var importJob *importIndexBuild
+		if len(s.importIndexPending) > 0 {
+			job := s.importIndexPending[0]
+			s.importIndexPending = s.importIndexPending[1:]
+			importJob = &job
+		}
 		stamp := s.autocompletePending
-		s.autocompletePending = nil
+		if importJob != nil {
+			stamp = &importJob.stamp
+		} else {
+			s.autocompletePending = nil
+		}
 		active := s.autocompleteActivePending
 		if stamp == nil {
 			s.autocompleteActivePending = false
 		}
 		if s.autocompleteClosed || (stamp == nil && !active) {
+			if importJob != nil {
+				importJob.result <- context.Canceled
+			}
+			for _, job := range s.importIndexPending {
+				job.result <- context.Canceled
+			}
+			s.importIndexPending = nil
 			close(s.autocompleteDone)
 			s.autocompleteDone = nil
 			s.autocompleteCancel = nil
@@ -133,11 +175,25 @@ func (s *Store) buildAutocomplete(ctx context.Context) {
 		}
 		s.autocompleteMu.Unlock()
 		started := time.Now()
-		buildCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		timeout := 10 * time.Minute
+		if importJob != nil {
+			timeout = 30 * time.Minute
+		}
+		buildCtx, cancel := context.WithTimeout(ctx, timeout)
 		err := s.prepareAutocomplete(buildCtx, stamp)
+		if importJob != nil {
+			if err != nil {
+				err = fmt.Errorf("prepare autocomplete index: %w", err)
+			} else if err = s.buildStructureIndex(buildCtx, stamp); err != nil {
+				err = fmt.Errorf("prepare structure index: %w", err)
+			}
+		}
 		cancel()
+		if importJob != nil {
+			importJob.result <- err
+		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, context.Canceled) {
-			log.Printf("autocomplete build failed dataset=%v after %s: %v", stamp, time.Since(started), err)
+			log.Printf("search index build failed dataset=%v after %s: %v", stamp, time.Since(started), err)
 		}
 	}
 }
@@ -147,7 +203,7 @@ func (s *Store) autocompleteTarget(ctx context.Context, stamp *time.Time) (strin
 		return s.autocompleteVersion(ctx)
 	}
 	var data, meta, key string
-	err := s.db.QueryRowContext(ctx, `SELECT table_data,table_meta,created_at::text || ':' || version || ':' || (SELECT generation::text FROM chemdb.autocomplete_generation WHERE id=1) FROM chemdb.tables WHERE created_at=$1 AND is_ok`, *stamp).Scan(&data, &meta, &key)
+	err := s.db.QueryRowContext(ctx, `SELECT table_data,table_meta,created_at::text || ':' || version || ':' || (SELECT generation::text FROM chemdb.autocomplete_generation WHERE id=1) FROM chemdb.tables WHERE created_at=$1`, *stamp).Scan(&data, &meta, &key)
 	return data, meta, key, err
 }
 
@@ -195,7 +251,7 @@ func (s *Store) prepareAutocomplete(ctx context.Context, stamp *time.Time) error
 	s.autocompleteMu.Lock()
 	defer s.autocompleteMu.Unlock()
 	if s.autocompleteClosed {
-		return index.Close()
+		return errors.Join(context.Canceled, index.Close())
 	}
 	if active == key {
 		if s.autocompleteIndex != nil {
@@ -348,12 +404,19 @@ func (s *Store) CloseAutocomplete() error {
 	s.autocompleteMu.Lock()
 	s.autocompleteClosed = true
 	done := s.autocompleteDone
+	structureDone := s.structureDone
 	if s.autocompleteCancel != nil {
 		s.autocompleteCancel()
+	}
+	if s.structureCancel != nil {
+		s.structureCancel()
 	}
 	s.autocompleteMu.Unlock()
 	if done != nil {
 		<-done
+	}
+	if structureDone != nil {
+		<-structureDone
 	}
 	s.autocompleteMu.Lock()
 	defer s.autocompleteMu.Unlock()

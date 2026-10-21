@@ -169,7 +169,7 @@ func TestMetadataDraftValidationUsesImportContractWithoutDatabase(t *testing.T) 
 	container, err := app.New(app.Options{EnvType: "TEST", AuthMaster: &routeAuth{admin: true}})
 	require.NoError(t, err)
 	application := presentation.NewApp(container)
-	draft := `{"document":{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Observations"],"columns":[{"name":"speciesid","data_type":"text","example":null}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true}]}]}}`
+	draft := `{"document":{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Observations"],"columns":[{"name":"speciesid","data_type":"text","example":null,"search":{"apply":false,"order":1},"show_in_results":{"apply":false,"order":1},"show_on_chemical_page":{"apply":false,"order":1},"show_on_species_page":{"apply":false,"order":1}}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true,"search":{"apply":false,"order":1},"show_in_results":{"apply":false,"order":1},"show_on_chemical_page":{"apply":false,"order":1},"show_on_species_page":{"apply":false,"order":1}}]}]}}`
 	for _, tc := range []struct {
 		name, body string
 		status     int

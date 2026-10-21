@@ -75,7 +75,7 @@ func (s *Store) SearchEntityGroups(ctx context.Context, timestamp time.Time, dat
 		}
 		presentation := make([]domainsearch.ColumnMeta, len(catalog.columns))
 		for i, column := range catalog.columns {
-			presentation[i] = domainsearch.ColumnMeta{Column: column.Column, Name: column.Name, Type: column.Type, Description: column.Description}
+			presentation[i] = column
 		}
 		groups[responseKind] = domainsearch.EntityGroup{PrimaryColumn: catalog.primary, CountColumn: count, Columns: presentation, Items: items}
 	}
@@ -146,6 +146,10 @@ func (s *Store) ChemicalStereoisomers(ctx context.Context, id string) (*Stereois
 	catalog, err := sourceCatalogQuery(ctx, tx, &table, "chemicals")
 	if err != nil {
 		return nil, err
+	}
+	definitions := presentationColumns(document, "structures")
+	for i := range catalog.columns {
+		applyColumnPresentation(&catalog.columns[i], definitions, i+1)
 	}
 	physical, err := pgTable(catalog.physical)
 	if err != nil {

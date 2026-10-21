@@ -62,8 +62,8 @@ export function SearchPreview({ columns }: { columns: PreviewColumn[] }) {
 
 function previewSearchColumn(column: PreviewColumn): SearchColumn {
   const classification = column.classification ? ` clas[${column.classification.level}][${previewClassificationTag(column)}]` : "";
-  const domain = column.reference || column.domain === "publication" ? "publication" : column.domain === "species" ? "specie" : "chemical";
-  return { column: column.name, name: column.name, show_name: column.label || column.name, type: `${domain} search${column.reference ? " ref[]" : ""}${column.data_type === "set" ? " set" : ""}${column.smiles ? " SMILES" : ""}${classification}` };
+  const domain = column.reference || column.domain === "publication" ? "publication" : column.domain === "species" ? "specie" : column.domain === "chemical" ? "chemical" : "";
+  return { ...column, column: column.name, name: column.name, show_name: column.label || column.name, type: `${domain} search${column.reference ? " ref[]" : ""}${column.data_type === "set" ? " set" : ""}${column.smiles ? " SMILES" : ""}${classification}` };
 }
 
 function previewClassificationTag(column: PreviewColumn) {

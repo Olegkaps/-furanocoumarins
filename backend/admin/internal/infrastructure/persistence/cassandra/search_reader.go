@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/gofiber/fiber/v2"
+	"sort"
 	"strings"
 	"time"
 
@@ -46,12 +47,12 @@ func (r *SearchReader) FetchMetadata(c *fiber.Ctx) (*domainsearch.MetadataRespon
 	if c != nil {
 		ctx = c.UserContext()
 	}
-	countKeys, err := r.store.EntityCountColumns(ctx, activeTable)
+	document, err := r.store.DatasetMetadata(ctx, activeTable)
 	if err != nil {
 		return nil, err
 	}
 	return &domainsearch.MetadataResponse{
-		Metadata:       toDomainColumnMeta(columns, countKeys),
+		Metadata:       toDomainColumnMeta(columns, document),
 		TableTimestamp: activeTable.Timestamp,
 		TableVersion:   tableVersion(activeTable),
 	}, nil
@@ -139,7 +140,25 @@ func sameTableVersion(left, right domainsearch.TableVersion) bool {
 	return left.Timestamp.Equal(right.Timestamp) && left.Version == right.Version && left.TableData == right.TableData
 }
 
-func toDomainColumnMeta(columns []*ColumnMeta, countKeys map[string]string) []domainsearch.ColumnMeta {
+func toDomainColumnMeta(columns []*ColumnMeta, document metadata.Document) []domainsearch.ColumnMeta {
+	countKeys := document.EntityCountColumns()
+	definitions := presentationColumns(document, "")
+	positions := map[string]int{}
+	for _, sheet := range document.Sheets {
+		for _, column := range sheet.Columns {
+			if positions[column.Name] == 0 {
+				positions[column.Name] = len(positions) + 1
+			}
+		}
+	}
+	columns = append([]*ColumnMeta(nil), columns...)
+	sort.SliceStable(columns, func(i, j int) bool {
+		left, right := positions[columns[i].Column], positions[columns[j].Column]
+		if left != right {
+			return right == 0 || left != 0 && left < right
+		}
+		return columns[i].Column < columns[j].Column
+	})
 	out := make([]domainsearch.ColumnMeta, len(columns))
 	for i, col := range columns {
 		out[i] = domainsearch.ColumnMeta{
@@ -148,6 +167,7 @@ func toDomainColumnMeta(columns []*ColumnMeta, countKeys map[string]string) []do
 			Type:        col.Type,
 			Description: col.Description,
 		}
+		applyColumnPresentation(&out[i], definitions, i+1)
 		switch col.Column {
 		case countKeys["species"]:
 			out[i].EntityCountKey = "species"
@@ -158,19 +178,74 @@ func toDomainColumnMeta(columns []*ColumnMeta, countKeys map[string]string) []do
 	return out
 }
 
+func presentationColumns(document metadata.Document, sheetName string) map[string]metadata.Column {
+	resolved, _ := document.ResolveJoins()
+	reachable := map[string]bool{}
+	var visit func(string)
+	visit = func(name string) {
+		if reachable[name] {
+			return
+		}
+		reachable[name] = true
+		for _, sheet := range resolved.Sheets {
+			if sheet.Name == name {
+				for _, c := range sheet.Columns {
+					if c.ExternalSheet != "" {
+						visit(c.ExternalSheet)
+					}
+				}
+			}
+		}
+	}
+	if sheetName == "" {
+		visit("main")
+	}
+	definitions := map[string]metadata.Column{}
+	for _, sheet := range document.Sheets {
+		if sheetName != "" && sheet.Name != sheetName {
+			continue
+		}
+		if sheetName == "" && !reachable[sheet.Name] {
+			continue
+		}
+		for _, c := range sheet.Columns {
+			definitions[c.Name] = c
+		}
+	}
+	return definitions
+}
+
+func applyColumnPresentation(column *domainsearch.ColumnMeta, definitions map[string]metadata.Column, position int) {
+	definition, found := definitions[column.Column]
+	if !found {
+		definition, _ = metadata.ColumnFromLegacy([]string{"", column.Column, column.Type, "", ""})
+	}
+	definition.NormalizePresentation(position)
+	column.Search = definition.Search
+	column.ShowInResults = definition.ShowInResults
+	column.ShowOnChemicalPage = definition.ShowOnChemicalPage
+	column.ShowOnSpeciesPage = definition.ShowOnSpeciesPage
+	column.Hidden = definition.Hidden
+}
+
 // EntityCountColumns reads the immutable definition pinned to this dataset.
 // Datasets predating metadata versions retain their existing response shape.
 func (s *Store) EntityCountColumns(ctx context.Context, table *Table) (map[string]string, error) {
+	document, err := s.DatasetMetadata(ctx, table)
+	return document.EntityCountColumns(), err
+}
+
+func (s *Store) DatasetMetadata(ctx context.Context, table *Table) (metadata.Document, error) {
 	if s == nil || s.db == nil || table == nil || table.MetadataVersion == nil {
-		return nil, nil
+		return metadata.Document{}, nil
 	}
 	var raw []byte
 	if err := s.db.QueryRowContext(ctx, `SELECT document FROM chemdb.metadata_versions WHERE version=$1`, *table.MetadataVersion).Scan(&raw); err != nil {
-		return nil, err
+		return metadata.Document{}, err
 	}
 	var document metadata.Document
 	if err := json.Unmarshal(raw, &document); err != nil {
-		return nil, err
+		return metadata.Document{}, err
 	}
-	return document.EntityCountColumns(), nil
+	return document, nil
 }

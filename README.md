@@ -231,6 +231,33 @@ XLSX imports preflight the metadata and joins before their first PostgreSQL
 write. PostgreSQL enforces the registry key and active-table uniqueness; an
 uncertain database error stops immediately.
 
+Imports become Ready only after their SQL indexes, autocomplete index and
+persistent structure fingerprints finish successfully. Failed index builds fail
+the import instead of exposing an incomplete dataset. Importing does not change
+the active dataset.
+
+### Metadata display ordering
+
+The Metadata editor uses an independent visibility and one-based order for each
+view: `search`, `show_in_results`, `show_on_chemical_page`, and
+`show_on_species_page`. For example:
+
+```json
+{
+  "search": {
+    "apply": true,
+    "order": 1
+  }
+}
+```
+
+The structured editor and JSON editor use the same object format. Historical
+boolean flags and zero-based `result_order` migrate automatically on read; no
+manual SQL migration is required. Historical versions and dataset pins remain
+unchanged. Publish the updated metadata and reimport the workbook to apply new
+display settings to a dataset. Hidden columns retain their settings but do not
+appear in these views.
+
 **Frontend:**
 - `VITE_REACT_APP_BACKEND_SOURCE` — backend API base URL (used as `BASE_URL` in [frontend/src/config.tsx](frontend/src/config.tsx)). Must be set at build/run time for the frontend to call the API.
 

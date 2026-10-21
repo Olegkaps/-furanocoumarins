@@ -1,8 +1,7 @@
-export type MetadataColumn = {
+import type { MetadataViews } from "../shared/metadataViews";
+export type MetadataColumn = MetadataViews & {
   name: string; label?: string; description?: string; data_type: "text" | "set";
   primary_key?: boolean; external_sheet?: string; default_column?: string;
-  search?: boolean; show_in_results?: boolean; result_order?: number | null;
-  show_on_chemical_page?: boolean; show_on_species_page?: boolean;
   domain?: "chemical" | "species" | "publication"; reference?: boolean; smiles?: boolean; list_name?: boolean; hidden?: boolean;
   example?: string | null;
   classification?: { level: number; tag?: string }; link_template?: string;
@@ -23,4 +22,3 @@ export function previewQuery(columns: PreviewColumn[], values: Record<string, st
 export function previewValue(column: PreviewColumn): string;
 export function columnDomain(sheetName: string, column: MetadataColumn): MetadataColumn["domain"];
 export function copyCommonColumn(sheetName: string, column: MetadataColumn): MetadataColumn;
-export function entityPageDefaults(document: MetadataDocument): MetadataDocument;

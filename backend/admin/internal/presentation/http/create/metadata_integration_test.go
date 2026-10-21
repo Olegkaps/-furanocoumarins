@@ -50,9 +50,10 @@ func TestMetadataHTTPIntegrationPersistenceAndConflicts(t *testing.T) {
 	application.Post("/metadata-versions", h.SaveMetadata)
 	example := "An illustrative value"
 	document := metadata.Document{SchemaVersion: 2, Importable: true, Sheets: []metadata.Sheet{
-		{Name: "main", SourceSheets: []string{"Observations"}, Columns: []metadata.Column{{Name: "value", DataType: "text", Search: true, Example: &example}, {Name: "speciesid", DataType: "text"}}},
+		{Name: "main", SourceSheets: []string{"Observations"}, Columns: []metadata.Column{{Name: "value", DataType: "text", Search: metadata.Presentation{Apply: true}, Example: &example}, {Name: "speciesid", DataType: "text"}}},
 		{Name: "classification", SourceSheets: []string{"Species"}, Columns: []metadata.Column{{Name: "speciesid", DataType: "text", PrimaryKey: true}}},
 	}}
+	document = document.NormalizePresentation()
 	raw, err := json.Marshal(map[string]any{"base_version": base, "document": document})
 	require.NoError(t, err)
 	post := func(body []byte) (int, []byte) {

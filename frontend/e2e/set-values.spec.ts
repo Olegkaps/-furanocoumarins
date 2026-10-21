@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { mockSavedSearches } from "./search-request";
+import { columnViews } from "./metadata-fixture";
 
 for (const type of ["search set chemical", "search set[obsolete stale] chemical"]) {
   test(`set values come from the backend on home and results: ${type}`, async ({ page }) => {
     await mockSavedSearches(page);
-    const metadata = [{ column: "radicals", show_name: "Chemical radicals", type }];
+    const metadata = [{ column: "radicals", show_name: "Chemical radicals", type, ...columnViews({ search: true }) }];
     const member = "O'Brien, methyl";
     let unavailable = false;
     await page.addInitScript(() => {

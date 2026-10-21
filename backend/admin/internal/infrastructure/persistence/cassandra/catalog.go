@@ -8,17 +8,14 @@ import (
 	"errors"
 	"fmt"
 
+	domainsearch "admin/internal/domain/search"
+	"admin/internal/pkg/metadata"
 	"admin/internal/presentation/http/response"
 )
 
 var ErrCatalogUnavailable = errors.New("source catalog is unavailable for the active dataset; reimport the workbook to recover unjoined rows")
 
-type CatalogColumn struct {
-	Column      string `json:"column"`
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Description string `json:"description"`
-}
+type CatalogColumn = domainsearch.ColumnMeta
 
 type CatalogPage struct {
 	Kind           string           `json:"kind"`
@@ -282,6 +279,20 @@ func sourceCatalogQuery(ctx context.Context, db catalogQuerier, table *Table, ki
 	if err != nil {
 		return nil, err
 	}
+	if table.MetadataVersion != nil {
+		var raw []byte
+		if err = db.QueryRowContext(ctx, `SELECT document FROM chemdb.metadata_versions WHERE version=$1`, *table.MetadataVersion).Scan(&raw); err != nil {
+			return nil, err
+		}
+		var document metadata.Document
+		if err = json.Unmarshal(raw, &document); err != nil {
+			return nil, err
+		}
+		definitions := presentationColumns(document, virtual)
+		for i := range columns {
+			applyColumnPresentation(&columns[i], definitions, i+1)
+		}
+	}
 	if !containsCatalogColumn(columns, primary) {
 		return nil, fmt.Errorf("source catalog primary column %q is unavailable", primary)
 	}
@@ -321,6 +332,9 @@ func (s *Store) pgPublicationCatalog(ctx context.Context, after, before string, 
 	page := catalogPage("publications", pageSize, after, before, "article_id", items)
 	page.PrimaryColumn = "article_id"
 	page.Columns = []CatalogColumn{{Column: "article_id", Name: "Reference"}, {Column: "bibtex_text", Name: "Publication", Type: "bibtex"}}
+	for i := range page.Columns {
+		applyColumnPresentation(&page.Columns[i], nil, i+1)
+	}
 	return page, nil
 }
 
@@ -400,6 +414,7 @@ func parseCatalogColumns(raw string) ([]CatalogColumn, error) {
 		if len(definition) > 4 && definition[4] != "" {
 			column.Name = definition[4]
 		}
+		applyColumnPresentation(&column, nil, len(columns)+1)
 		columns = append(columns, column)
 	}
 	return columns, nil

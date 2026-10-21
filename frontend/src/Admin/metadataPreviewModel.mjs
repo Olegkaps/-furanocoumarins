@@ -1,5 +1,6 @@
 // A presentation-only projection. It never imports data, validates publication,
 // or fetches records; the backend remains authoritative for saved definitions.
+import { metadataViewApplies, metadataViews, orderMetadataColumns } from "../shared/metadataViews.mjs";
 export function columnDomain(sheetName, column) {
   return sheetName.startsWith("structures") || column.external_sheet === "structures" ? "chemical"
     : sheetName.startsWith("classification") || column.external_sheet === "classification" ? "species"
@@ -8,18 +9,6 @@ export function columnDomain(sheetName, column) {
 
 export function copyCommonColumn(sheetName, column) {
   return { ...column, domain: columnDomain(sheetName, column), primary_key: false, external_sheet: undefined };
-}
-
-// A loaded version becomes a new draft before these defaults are applied.
-// Existing published definitions are therefore never rewritten implicitly.
-export function entityPageDefaults(document) {
-  return { ...document, sheets: document.sheets.map(sheet => ({ ...sheet, columns: sheet.columns.map(column => {
-    const domain = columnDomain(sheet.name, column);
-    if (column.hidden || (column.search && column.show_in_results)) return { ...column };
-    if (domain === "chemical") return { ...column, show_on_chemical_page: true };
-    if (domain === "species") return { ...column, show_on_species_page: true };
-    return { ...column };
-  }) })) };
 }
 
 export function buildMetadataPreview(document) {
@@ -62,8 +51,9 @@ export function buildMetadataPreview(document) {
       if (inferred && column.domain && column.domain !== inferred) model.errors.push(`${column.name}: entity conflicts with its sheet or join.`);
       const c = { ...column, domain: inferred || column.domain, sheet: sheet.name };
       const signature = JSON.stringify([
-        c.data_type, c.description || "", c.domain || "", c.default_column || "", !!c.search, !!c.show_in_results,
-        c.result_order ?? null, !!c.show_on_chemical_page, !!c.show_on_species_page, !!c.hidden, !!c.reference, !!c.smiles, !!c.list_name, c.classification?.level ?? null,
+        c.data_type, c.description || "", c.domain || "", c.default_column || "",
+        ...metadataViews.map(view => [c[view].apply, c[view].apply ? c[view].order : null]),
+        !!c.hidden, !!c.reference, !!c.smiles, !!c.list_name, c.classification?.level ?? null,
         c.classification?.tag || "", c.link_template || "", c.set_choices ?? [],
         (c.legacy_flags ?? []).filter(flag => flag !== "keycolumn").sort(),
       ]);
@@ -75,15 +65,14 @@ export function buildMetadataPreview(document) {
     }
   }
   model.columns = [...columns.values()];
-  model.search = model.columns.filter(c => c.reference || c.search && ["chemical", "species", "publication"].includes(c.domain));
-  if (model.columns.some(c => c.search && !["chemical", "species", "publication"].includes(c.domain) && !c.reference)) model.warnings.push("Search fields need a Chemical, Species, or Publication entity to appear in the current public search form.");
-  const displayed = model.columns.filter(c => c.show_in_results && !c.hidden).sort((a, b) => (a.result_order ?? Infinity) - (b.result_order ?? Infinity));
+  model.search = orderMetadataColumns(model.columns.filter(c => !c.hidden && (metadataViewApplies(c, "search") || c.smiles)), "search");
+  const displayed = orderMetadataColumns(model.columns.filter(c => metadataViewApplies(c, "show_in_results")), "show_in_results");
   model.results = displayed.filter(c => !c.domain || c.domain === "publication");
   const isStructure = c => c.smiles && !c.link_template && !c.classification;
   model.chemicals = displayed.filter(c => c.domain === "chemical" && !isStructure(c));
   model.species = displayed.filter(c => c.domain === "species");
-  model.chemicalPage = model.columns.filter(c => c.domain === "chemical" && c.show_on_chemical_page && !c.hidden);
-  model.speciesPage = model.columns.filter(c => c.domain === "species" && c.show_on_species_page && !c.hidden);
+  model.chemicalPage = orderMetadataColumns(model.columns.filter(c => c.domain === "chemical" && metadataViewApplies(c, "show_on_chemical_page")), "show_on_chemical_page");
+  model.speciesPage = orderMetadataColumns(model.columns.filter(c => c.domain === "species" && metadataViewApplies(c, "show_on_species_page")), "show_on_species_page");
   model.structures = model.columns.filter(c => isStructure(c) && !c.hidden);
   model.classification = model.columns.filter(c => c.classification && !c.hidden).sort((a, b) => b.classification.level - a.classification.level);
   return model;
