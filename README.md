@@ -2,6 +2,8 @@
 
 Authentication, authorization, and the one-time user migration are documented in [docs/AUTH_MASTER.md](docs/AUTH_MASTER.md).
 
+GitLab checks, runner requirements and optional Docker Hub publication are documented in [docs/GITLAB_CI.md](docs/GITLAB_CI.md).
+
 ![app ui (seacrh)](./img/search-page.png)
 
 A web‑based platform for analyzing the content of furanocoumarins and other substances in plants.

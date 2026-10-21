@@ -1,0 +1,114 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+stages:
+  - lint
+  - test
+  - build
+  - publish
+
+.backend:
+  rules:
+    - changes:
+        - backend/admin/**/*
+        - docker-compose.test.yaml
+        - Makefile
+        - .gitlab-ci.yml
+
+.frontend:
+  rules:
+    - changes: &frontend_changes
+        - frontend/**/*
+        - .gitlab-ci.yml
+
+# Requires a privileged Docker executor with a shared /certs/client volume.
+.docker:
+  image: docker:27.5.1-cli
+  services:
+    - name: docker:27.5.1-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+  before_script:
+    - docker info
+
+backend-lint:
+  extends: .backend
+  stage: lint
+  image: golangci/golangci-lint:v2.10.1
+  script:
+    - cd backend/admin
+    - golangci-lint run --config=.golangci.yml
+
+backend-build:
+  extends: .backend
+  stage: build
+  image: golang:1.25-bookworm
+  script:
+    - cd backend/admin
+    - go build -v ./...
+
+backend-test:
+  extends:
+    - .backend
+    - .docker
+  stage: test
+  script:
+    - apk add --no-cache make
+    - make test-backend-container COMPOSE='docker compose'
+  after_script:
+    - docker compose -f docker-compose.test.yaml down --volumes --remove-orphans
+
+backend-image:
+  extends:
+    - .backend
+    - .docker
+  stage: build
+  script:
+    - docker build ./backend/admin --tag back-app
+
+frontend-lint:
+  extends: .frontend
+  stage: lint
+  image: node:22-alpine
+  script:
+    - npx --yes oxlint -D correctness -D no-eval -W suspicious -W perf --nextjs-plugin --jest-plugin .
+
+frontend-image:
+  extends:
+    - .frontend
+    - .docker
+  stage: build
+  script:
+    - docker build ./frontend --tag frontend-app
+
+frontend-publish:
+  extends: .docker
+  stage: publish
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $PUBLISH_DOCKERHUB == "true" && $DOCKER_USERNAME && $DOCKERHUB_PROJECT_NAME && $DOCKERHUB_TOKEN && $BACKEND_HOST'
+      changes: *frontend_changes
+  script:
+    - printf '%s\n' "VITE_REACT_APP_BACKEND_SOURCE=$BACKEND_HOST" > frontend/.env.production.local
+    - docker build ./frontend --tag "$DOCKER_USERNAME/$DOCKERHUB_PROJECT_NAME:$CI_COMMIT_SHA"
+    - printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKER_USERNAME" --password-stdin
+    - docker push "$DOCKER_USERNAME/$DOCKERHUB_PROJECT_NAME:$CI_COMMIT_SHA"
+  after_script:
+    - docker logout
+
+python-style:
+  stage: lint
+  image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+  rules:
+    - changes:
+        - junk-utils/**/*
+        - .gitlab-ci.yml
+  script:
+    - uvx ruff format . --check --diff
+    - uvx ruff check --output-format=gitlab .
+    - uvx mypy . --ignore-missing-imports --no-namespace-packages
