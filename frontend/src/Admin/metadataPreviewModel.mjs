@@ -11,6 +11,24 @@ export function copyCommonColumn(sheetName, column) {
   return { ...column, domain: columnDomain(sheetName, column), primary_key: false, external_sheet: undefined };
 }
 
+// Shared columns must retain identical settings in every joined sheet. Assign
+// orders across their union so even overlapping sheet groups stay consistent.
+export function reorderPreviewColumns(document, view, peers, from, to) {
+  const names = peers.map(column => column.name.toLowerCase());
+  const moved = [...names];
+  moved.splice(to, 0, ...moved.splice(from, 1));
+  const enabled = new Map();
+  for (const sheet of document.sheets) for (const column of sheet.columns) {
+    if (column[view].apply && !enabled.has(column.name.toLowerCase())) enabled.set(column.name.toLowerCase(), column);
+  }
+  const ordered = orderMetadataColumns([...enabled.values()], view).map(column => column.name.toLowerCase());
+  let index = 0;
+  const orders = new Map(ordered.map((name, position) => [names.includes(name) ? moved[index++] : name, position + 1]));
+  return { ...document, sheets: document.sheets.map(sheet => ({ ...sheet, columns: sheet.columns.map(column => column[view].apply
+    ? { ...column, [view]: { ...column[view], order: orders.get(column.name.toLowerCase()) } }
+    : column) })) };
+}
+
 export function buildMetadataPreview(document) {
   const model = { columns: [], search: [], results: [], chemicals: [], species: [], chemicalPage: [], speciesPage: [], structures: [], classification: [], sourceOnly: [], errors: [], warnings: [], countColumns: {} };
   if (!document || ![1, 2].includes(document.schema_version) || !document.importable || !Array.isArray(document.sheets)) {

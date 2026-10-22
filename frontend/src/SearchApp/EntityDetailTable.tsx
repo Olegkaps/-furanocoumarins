@@ -15,7 +15,7 @@ export function classificationRowsForSource(columns: DataMeta[], source: string)
   return columns.filter(column => selectedNames.has(column.name));
 }
 
-export function EntityDetailTable({ meta, row, hideEmpty = false, renderLabel }: { meta: DataMeta[]; row: Map<string, string>; hideEmpty?: boolean; renderLabel?: (column: DataMeta) => ReactNode }) {
+export function EntityDetailTable({ meta, row, hideEmpty = false, renderLabel }: { meta: DataMeta[]; row: Map<string, string>; hideEmpty?: boolean; renderLabel?: (column: DataMeta, visibleColumns: DataMeta[]) => ReactNode }) {
   let markedInfo = false;
   let visible = meta;
   if (hideEmpty) visible = meta.filter(column => column.classification_level !== null || (row.get(column.name) ?? "").trim() !== "");
@@ -24,12 +24,13 @@ export function EntityDetailTable({ meta, row, hideEmpty = false, renderLabel }:
   const [classificationSource, setClassificationSource] = useState(sources.includes("original") ? "original" : sources[0] ?? "original");
   const effectiveSource = sources.includes(classificationSource) ? classificationSource : sources.includes("original") ? "original" : sources[0] ?? "original";
   const selectedClassification = classificationRowsForSource(classification, effectiveSource);
+  const selectedNames = new Set(selectedClassification.map(column => column.name));
+  const visibleColumns = visible.filter(column => column.classification_level === null || selectedNames.has(column.name));
   const renderRow = (column: DataMeta) => {
     const tipTour = !markedInfo && column.description?.trim() ? ((markedInfo = true), "table-detail-info") : undefined;
-    return <tr key={column.name}><td style={{ width: "42%", wordBreak: "break-word" }}><InfoTip text={column.description} dataTour={tipTour} />&nbsp;{renderLabel ? renderLabel(column) : column.show_name}</td><td style={{ width: "58%", wordBreak: "break-word" }}>{column.render(row.get(column.name))}</td></tr>;
+    return <tr key={column.name}><td style={{ width: "42%", wordBreak: "break-word" }}><InfoTip text={column.description} dataTour={tipTour} />&nbsp;{renderLabel ? renderLabel(column, visibleColumns) : column.show_name}</td><td style={{ width: "58%", wordBreak: "break-word" }}>{column.render(row.get(column.name))}</td></tr>;
   };
-  const selectedNames = new Set(selectedClassification.map(column => column.name));
-  const rows = visible.filter(column => column.classification_level === null || selectedNames.has(column.name)).map(column => renderRow(column));
+  const rows = visibleColumns.map(column => renderRow(column));
   return <>{sources.length > 1 && <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "8px 10px", marginBottom: 10, border: "1px solid var(--color-border)", borderRadius: "var(--radius)", background: "var(--color-surface-alt)", fontSize: "0.9rem" }}><span style={{ fontWeight: 600 }}>Classification source</span><select aria-label="Classification source" value={effectiveSource} onChange={event => setClassificationSource(event.target.value)} style={{ minWidth: 112, borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-surface)", color: "var(--color-ink)", padding: "4px 6px" }}>
     {sources.map(source => <option key={source} value={source}>{source === "original" ? "Original" : source}</option>)}
   </select></label>}<table style={{ width: "100%", tableLayout: "fixed" }}><tbody>{rows}</tbody></table></>;

@@ -58,7 +58,7 @@ export type SearchFormProps = {
   fetchSuggestions: SearchSuggestionProvider;
   onSearch: (query: string) => void;
   classificationLabel?: string;
-  columnLabel?: (column: SearchColumn, label: string) => React.ReactNode;
+  columnLabel?: (column: SearchColumn, label: string, groupColumns: SearchColumn[]) => React.ReactNode;
   columnAction?: (column: SearchColumn) => React.ReactNode;
   externalError?: string;
   submitting?: boolean;
@@ -479,7 +479,7 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
                           }}
                         />
                         {columnLabel
-                          ? <span>{columnLabel(c, columnName)}{c.column === classificationColumn && <ClassificationAutocompleteNote id={`${id}-generated-classification`} />}</span>
+                          ? <span>{columnLabel(c, columnName, members)}{c.column === classificationColumn && <ClassificationAutocompleteNote id={`${id}-generated-classification`} />}</span>
                           : <label htmlFor={controlId}><span>{columnName}{c.column === classificationColumn && <ClassificationAutocompleteNote id={`${id}-generated-classification`} />}</span></label>}
                         {columnAction?.(c)}
                       </div>;

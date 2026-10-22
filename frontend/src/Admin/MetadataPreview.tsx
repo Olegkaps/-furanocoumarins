@@ -9,26 +9,113 @@ import { InfoTip } from "../shared/ui/InfoTip";
 import { ChemicalPageView } from "../SubstancePage/SubstancePage";
 import { TaxonPageView } from "../TaxonPage/TaxonomyPage";
 import { ReadOnlyPageContent } from "../features/editable-page/EditablePageContent";
+import type { MetadataView } from "../shared/metadataViews";
 
 const views = ["Search", "Results table", "Chemical page", "Species page", "Classification"] as const;
 type EditColumn = (column: PreviewColumn) => void;
 const EditColumnContext = createContext<EditColumn | undefined>(undefined);
+type ReorderColumns = (view: MetadataView, columns: PreviewColumn[], from: number, to: number) => void;
+const ReorderColumnsContext = createContext<ReorderColumns | undefined>(undefined);
+type ColumnDrag = { view: MetadataView; keys: string[]; from: number; to: number | null; keyboard: boolean };
+type DragController = { session: { current: ColumnDrag | null }; update: (drag: ColumnDrag | null) => void };
+const ColumnDragContext = createContext<DragController | undefined>(undefined);
+const viewLabels = { search: "Search", show_in_results: "Results table", show_on_chemical_page: "Chemical page", show_on_species_page: "Species page" };
+function ColumnOrder({ column, columns, view, children }: { column: PreviewColumn; columns: PreviewColumn[]; view: MetadataView; children?: ReactNode }) {
+  const onReorder = useContext(ReorderColumnsContext);
+  const controller = useContext(ColumnDragContext);
+  return <ColumnOrderControls column={column} columns={columns} view={view} onReorder={onReorder} controller={controller}>{children}</ColumnOrderControls>;
+}
+function ColumnOrderRail({ columns, view }: { columns: PreviewColumn[]; view: MetadataView }) {
+  const onReorder = useContext(ReorderColumnsContext);
+  const peers = columns.filter(column => column[view].apply);
+  if (!onReorder || peers.length < 2) return null;
+  return <div className="metadata-order-rail" role="group" aria-label={`${viewLabels[view]} field order`}>
+    {peers.map(column => <ColumnOrder key={`${column.sheet}.${column.name}`} column={column} columns={peers} view={view} />)}
+  </div>;
+}
+function ColumnOrderControls({ column, columns, view, onReorder, controller, children }: { column: PreviewColumn; columns: PreviewColumn[]; view: MetadataView; onReorder?: ReorderColumns; controller?: DragController; children?: ReactNode }) {
+  const peers = columns.filter(candidate => candidate[view].apply);
+  const keys = peers.map(candidate => `${candidate.sheet}.${candidate.name}`);
+  const index = keys.indexOf(`${column.sheet}.${column.name}`);
+  if (!onReorder || !controller || peers.length < 2 || index < 0) return <>{children}</>;
+  const matchingDrag = () => {
+    const drag = controller.session.current;
+    return drag?.view === view && drag.keys.length === keys.length && drag.keys.every((key, i) => key === keys[i]) ? drag : null;
+  };
+  const drag = matchingDrag();
+  const finish = (target: number) => {
+    const active = matchingDrag();
+    controller.update(null);
+    if (active && active.from !== target) onReorder(view, peers, active.from, target);
+  };
+  return <span className="metadata-column-order" data-dragging={drag?.from === index || undefined}
+    data-drop-edge={drag?.to === index && drag.from !== index ? drag.from < index ? "after" : "before" : undefined}
+    onDragOver={event => {
+      const active = matchingDrag();
+      if (!active || active.keyboard) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      if (active.to !== index) controller.update({ ...active, to: index });
+    }}
+    onDragLeave={event => {
+      const active = matchingDrag();
+      if (active?.to === index && !event.currentTarget.contains(event.relatedTarget as Node | null)) controller.update({ ...active, to: null });
+    }}
+    onDrop={event => {
+      const active = matchingDrag();
+      if (!active || active.keyboard) return;
+      event.preventDefault();
+      event.stopPropagation();
+      finish(index);
+    }}>
+    {children}
+    <button type="button" className="metadata-order-handle" draggable aria-label={`Drag ${column.label || column.name} to reorder in ${viewLabels[view]}`}
+      aria-pressed={drag?.from === index} title={`${column.label || column.name}: drag to reorder. Or press Space, use direction keys, then Space to drop; Escape cancels.`}
+      onClick={event => { event.preventDefault(); event.stopPropagation(); }}
+      onDragStart={event => {
+        event.stopPropagation();
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("application/x-furano-metadata-column", column.name);
+        controller.update({ view, keys, from: index, to: index, keyboard: false });
+      }}
+      onDragEnd={() => controller.update(null)}
+      onBlur={() => { if (matchingDrag()?.keyboard) controller.update(null); }}
+      onKeyDown={event => {
+        const active = matchingDrag();
+        if (event.key === "Escape") { event.preventDefault(); controller.update(null); }
+        else if (event.key === " " || event.key === "Enter") {
+          event.preventDefault();
+          if (active?.keyboard && active.from === index) finish(active.to ?? index);
+          else controller.update({ view, keys, from: index, to: index, keyboard: true });
+        } else if (active?.keyboard && active.from === index && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+          event.preventDefault();
+          const direction = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
+          controller.update({ ...active, to: Math.max(0, Math.min(peers.length - 1, (active.to ?? index) + direction)) });
+        }
+      }}><span aria-hidden>⠿</span></button>
+  </span>;
+}
 function ColumnTarget({ column, children }: { column: PreviewColumn; children: ReactNode }) {
   const onEditColumn = useContext(EditColumnContext);
   return onEditColumn ? <button type="button" className="metadata-column-target" data-preview-sheet={column.sheet} data-preview-column={column.name}
     aria-label={`Edit ${column.sheet}.${column.name}`} onClick={() => onEditColumn(column)}>{children}</button> : <>{children}</>;
 }
 
-export default function MetadataPreview({ document, validating = false, onEditColumn, onOpenEditor, editorOpen = false }: { document?: MetadataDocument; validating?: boolean; onEditColumn?: EditColumn; onOpenEditor?: () => void; editorOpen?: boolean }) {
+export default function MetadataPreview({ document, validating = false, onEditColumn, onReorderColumns, onOpenEditor, editorOpen = false }: { document?: MetadataDocument; validating?: boolean; onEditColumn?: EditColumn; onReorderColumns?: ReorderColumns; onOpenEditor?: () => void; editorOpen?: boolean }) {
   const [view, setView] = useState<typeof views[number]>("Search");
+  const session = useRef<ColumnDrag | null>(null);
+  const [drag, setDrag] = useState<ColumnDrag | null>(null);
+  const controller = { session, update: (next: ColumnDrag | null) => { session.current = next; setDrag(next); } };
   const model = buildMetadataPreview(document);
-  return <EditColumnContext.Provider value={onEditColumn}><aside className="metadata-preview" aria-labelledby="preview-title">
+  return <EditColumnContext.Provider value={onEditColumn}><ReorderColumnsContext.Provider value={onReorderColumns}><ColumnDragContext.Provider value={controller}><aside className="metadata-preview" aria-labelledby="preview-title">
     <h2 id="preview-title">Draft preview</h2>
     {onOpenEditor && <button type="button" className="btn metadata-preview-expand" aria-expanded={editorOpen} aria-controls="metadata-side-editor" onClick={onOpenEditor}>Open editor</button>}
     <p>Column examples, not dataset records. These public-view previews never save, search, or open sample links.</p>
     {onEditColumn && <p>Click a field label or example to edit its column in the side panel.</p>}
+    {onReorderColumns && <p>Drag a side grip onto another field’s grip to reorder this view within its group. Keyboard: focus the grip, press Space, use direction keys, then Space to drop or Escape to cancel. Each view has its own draft order.</p>}
+    <span className="metadata-order-status" role="status">{drag?.keyboard ? `Moving ${drag.keys[drag.from]} to position ${(drag.to ?? drag.from) + 1} of ${drag.keys.length}.` : ""}</span>
     <div className="metadata-preview-tabs" role="group" aria-label="Preview view">
-      {views.map(name => <button key={name} className="btn" type="button" aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>)}
+      {views.map(name => <button key={name} className="btn" type="button" aria-pressed={view === name} onClick={() => { controller.update(null); setView(name); }}>{name}</button>)}
     </div>
     {validating && !document ? <div role="status"><h3>Checking draft preview…</h3><p>Validating JSON and join rules.</p></div> : model.errors.length > 0 ? <div role="status"><h3>Preview unavailable</h3><ul>{model.errors.map((error, index) => <li key={index}>{error}</li>)}</ul></div> : <>
       {view === "Search" && <SearchPreview columns={model.search} />}
@@ -40,7 +127,7 @@ export default function MetadataPreview({ document, validating = false, onEditCo
       {model.warnings.length > 0 && <ul className="metadata-preview-warnings">{model.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
       {model.sourceOnly.length > 0 && <p>Preserved source-only sheets (not joined into public views): {model.sourceOnly.join(", ")}.</p>}
     </>}
-  </aside></EditColumnContext.Provider>;
+  </aside></ColumnDragContext.Provider></ReorderColumnsContext.Provider></EditColumnContext.Provider>;
 }
 
 export function SearchPreview({ columns }: { columns: PreviewColumn[] }) {
@@ -50,9 +137,10 @@ export function SearchPreview({ columns }: { columns: PreviewColumn[] }) {
   return <section aria-label="Search preview">
     <div className="metadata-preview-scroll" role="region" aria-label="Public search form" tabIndex={0}>
       <SearchForm metadataColumns={searchColumns} fetchSuggestions={async request => draftSuggestions(columns, request.value, request.columns)} onSearch={value => { setQuery(value); setSubmitted(true); }}
-        columnLabel={(column, label) => {
+        columnLabel={(column, label, members) => {
           const source = columns.find(candidate => candidate.name === column.column);
-          return source ? <ColumnTarget column={source}>{label}</ColumnTarget> : label;
+          const peers = members.flatMap(member => columns.filter(candidate => candidate.name === member.column));
+          return source ? <ColumnOrder column={source} columns={peers} view="search"><ColumnTarget column={source}>{label}</ColumnTarget></ColumnOrder> : label;
         }} />
     </div>
     <h3>Sample query</h3><output className="metadata-preview-query">{query || (submitted ? "Enter at least one parameter." : "Enter a value above to see the query.")}</output>
@@ -62,7 +150,7 @@ export function SearchPreview({ columns }: { columns: PreviewColumn[] }) {
 
 function previewSearchColumn(column: PreviewColumn): SearchColumn {
   const classification = column.classification ? ` clas[${column.classification.level}][${previewClassificationTag(column)}]` : "";
-  const domain = column.reference || column.domain === "publication" ? "publication" : column.domain === "species" ? "specie" : column.domain === "chemical" ? "chemical" : "";
+  const domain = column.domain === "species" ? "specie" : column.domain === "chemical" ? "chemical" : column.reference || column.domain === "publication" ? "publication" : "";
   return { ...column, column: column.name, name: column.name, show_name: column.label || column.name, type: `${domain} search${column.reference ? " ref[]" : ""}${column.data_type === "set" ? " set" : ""}${column.smiles ? " SMILES" : ""}${classification}` };
 }
 
@@ -110,7 +198,7 @@ function EntityPanel({ kind, columns, selected }: { kind: "chemical" | "species"
   return <Container maxHeight="none" style={{ minWidth: 0 }}>
     <div className="side-panel__header"><span className={`badge badge-${kind}`}><Icon width={16} height={16} aria-hidden />{title} ({columns.length ? 1 : 0})</span></div>
     {!columns.length ? <p className="empty-state">No visible result fields for this entity.</p> : selected ? <table className="metadata-entity-table"><tbody>{columns.map(c => <tr key={c.name}>
-      <td><InfoTip text={c.description || ""} /> <ColumnTarget column={c}>{c.label || c.name}</ColumnTarget></td><td><SampleCell column={c} /></td>
+      <td><InfoTip text={c.description || ""} /> <ColumnOrder column={c} columns={columns} view="show_in_results"><ColumnTarget column={c}>{c.label || c.name}</ColumnTarget></ColumnOrder></td><td><SampleCell column={c} /></td>
     </tr>)}</tbody></table> : <ol className="ranked-select-list"><li><div className="ranked-select-list__item">
       <span className="ranked-select-list__index">1.</span><span className="ranked-select-list__value"><ColumnTarget column={columns[0]}>{previewValue(columns[0])}</ColumnTarget></span>
       <span className="ranked-select-list__count">{kind === "chemical" ? "species" : "chemicals"}: 1</span>
@@ -123,9 +211,10 @@ export function EntityPagePreview({ kind, columns, smilesColumn }: { kind: "chem
   const details = { meta: columns.map(column => previewDataMeta(column, kind)), row: new Map(columns.map(column => [column.name, previewValue(column)])) };
   const configuredSmiles = smilesColumn ?? columns.find(column => column.smiles);
   const smiles = configuredSmiles ? previewValue(configuredSmiles) : "CCO";
-  const detailLabel = (column: DataMeta) => {
+  const detailLabel = (column: DataMeta, visibleColumns: DataMeta[]) => {
     const source = columns.find(candidate => candidate.name === column.name);
-    return source ? <ColumnTarget column={source}>{column.show_name}</ColumnTarget> : column.show_name;
+    const peers = visibleColumns.flatMap(visible => columns.filter(candidate => candidate.name === visible.name));
+    return source ? <ColumnOrder column={source} columns={peers} view={kind === "chemical" ? "show_on_chemical_page" : "show_on_species_page"}><ColumnTarget column={source}>{column.show_name}</ColumnTarget></ColumnOrder> : column.show_name;
   };
   const content = <ReadOnlyPageContent content={kind === "chemical" ? "## Example chemical description\n\nThis representative Markdown content shows how an imported chemical page will read next to its structure and selected details." : "## Example species description\n\nThis representative Markdown content shows the page description beside its taxonomy links and selected details."} error={null} />;
   return <section aria-label={`${title} preview`}>
@@ -157,8 +246,8 @@ function previewDataMeta(column: PreviewColumn, kind: "chemical" | "species") {
 
 function ObservationsPreview({ columns }: { columns: PreviewColumn[] }) {
   return <Container maxHeight="none"><h3>Observations</h3>
-    {columns.length ? <div className="table metadata-preview-scroll"><table><thead><tr>{columns.map(c => <th key={c.name} scope="col">{c.reference && <BookOpen width={18} height={18} aria-hidden />}<ColumnTarget column={c}>{c.label || c.name}</ColumnTarget> <InfoTip text={c.description || ""} /></th>)}</tr></thead>
-      <tbody><tr>{columns.map(c => <td key={c.name}><SampleCell column={c} /></td>)}</tr></tbody></table></div> : <p>No general columns are selected for the observation table.</p>}
+    {columns.length ? <div className="metadata-observation-table"><ColumnOrderRail columns={columns} view="show_in_results" /><div className="table metadata-preview-scroll"><table><thead><tr>{columns.map(c => <th key={c.name} scope="col">{c.reference && <BookOpen width={18} height={18} aria-hidden />}<ColumnTarget column={c}>{c.label || c.name}</ColumnTarget> <InfoTip text={c.description || ""} /></th>)}</tr></thead>
+      <tbody><tr>{columns.map(c => <td key={c.name}><SampleCell column={c} /></td>)}</tr></tbody></table></div></div> : <p>No general columns are selected for the observation table.</p>}
     <div className="metadata-reference-preview"><h3><BookOpen width={18} height={18} aria-hidden /> References</h3>
       {columns.some(c => c.reference) ? columns.filter(c => c.reference).map(c => <p key={c.name}><SampleCell column={c} /></p>) : <p>No visible reference column is configured.</p>}
       <small>Reference keys are illustrative; bibliography details require imported data.</small>

@@ -4,7 +4,7 @@ import { Navigate } from "react-router-dom";
 import "./MetadataEditor.css";
 import MetadataPreview from "./MetadataPreview";
 import MetadataJsonEditor from "./MetadataJsonEditor";
-import { columnDomain, copyCommonColumn } from "./metadataPreviewModel";
+import { columnDomain, copyCommonColumn, reorderPreviewColumns } from "./metadataPreviewModel";
 import type { MetadataColumn as Column, MetadataSheet as Sheet, MetadataDocument as Document, PreviewColumn } from "./metadataPreviewModel";
 import { defaultMetadataViews, metadataViews, type MetadataView } from "../shared/metadataViews";
 type Version = { version: number; document: Document; created_at: string; created_by: string; provenance: string; published: boolean };
@@ -58,6 +58,7 @@ export default function MetadataEditor() {
   const [selected, setSelected] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [columnRequest, setColumnRequest] = useState<Pick<PreviewColumn, "sheet" | "name"> | null>(null);
+  const [reorderedPreview, setReorderedPreview] = useState<{ raw: string; document: Document }>();
   const editor = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -137,9 +138,17 @@ export default function MetadataEditor() {
   let doc: Document | undefined;
   try { doc = parseDraft(raw); } catch { /* Raw JSON remains editable even when invalid. */ }
   const validated = validation.raw === raw && validation.valid;
-  const resolved = validated ? validation.resolved : undefined;
   const previewValidating = !!doc && !validated && (validation.raw !== raw || validation.message === "Checking JSON and group rules…");
+  const resolved = validated ? validation.resolved : previewValidating && reorderedPreview?.raw === raw ? reorderedPreview.document : undefined;
   const update = (value: Document) => { setRaw(format(value)); setDirty(true); setNotice(""); };
+  const reorderColumns = (view: MetadataView, peers: PreviewColumn[], from: number, to: number) => {
+    if (!doc || !resolved || busy) return;
+    const next = reorderPreviewColumns(doc, view, peers, from, to);
+    // Ordering cannot change resolved joins. Keep this local projection mounted
+    // while the backend checks the draft, preserving keyboard focus and tabs.
+    setReorderedPreview({ raw: format(next), document: reorderPreviewColumns(resolved, view, peers, from, to) });
+    update(next);
+  };
   const updateSheet = (index: number, sheet: Sheet) => {
     if (doc) update({ ...doc, sheets: doc.sheets.map((item, i) => i === index ? sheet : item) });
   };
@@ -181,7 +190,7 @@ export default function MetadataEditor() {
 
   if (!isTokenExists()) return <Navigate to="/login" />;
   return <div className={`metadata-workbench${editorOpen ? " metadata-workbench--editing" : ""}`}>
-    <MetadataPreview document={resolved} validating={previewValidating} onEditColumn={openEditor} onOpenEditor={() => openEditor()} editorOpen={editorOpen} />
+    <MetadataPreview document={resolved} validating={previewValidating} onEditColumn={openEditor} onReorderColumns={busy ? undefined : reorderColumns} onOpenEditor={() => openEditor()} editorOpen={editorOpen} />
     <section ref={editor} id="metadata-side-editor" className="metadata-editor" hidden={!editorOpen} aria-labelledby="metadata-title">
     <div className="metadata-panel-heading"><h2 id="metadata-title">Import metadata</h2><button ref={closeButton} className="btn" type="button" onClick={closeEditor}>Close editor</button></div>
     <fieldset className="metadata-body" disabled={busy}>

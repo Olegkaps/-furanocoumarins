@@ -77,7 +77,7 @@ function sourceSmiles(source: SourceEntityRecord | null): string | null {
   return String(source!.item[column.column] ?? "").trim() || null;
 }
 
-export function ChemicalPageView({ smiles, details, children, maxWidth = "800px", renderDetailLabel }: { smiles: string; details: { meta: DataMeta[]; row: Map<string, string> } | null; children: ReactNode; maxWidth?: string | number; renderDetailLabel?: (column: DataMeta) => ReactNode }) {
+export function ChemicalPageView({ smiles, details, children, maxWidth = "800px", renderDetailLabel }: { smiles: string; details: { meta: DataMeta[]; row: Map<string, string> } | null; children: ReactNode; maxWidth?: string | number; renderDetailLabel?: (column: DataMeta, visibleColumns: DataMeta[]) => ReactNode }) {
   return <div style={{ padding: "24px", maxWidth, margin: "0 auto" }}>
     {smiles ? <><div key={smiles} style={{ marginBottom: "24px" }}><canvas id={smilesCanvasId(smiles)} className="smiles" data-smiles={smiles} /></div>
     <div style={{ marginBottom: "8px", color: "var(--color-muted)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "14px" }}>SMILES: {smiles}</div></> : <p>Structure unavailable for this source record.</p>}

@@ -13,7 +13,7 @@ import { type Taxon, taxonChildLabel, taxonPageName, taxonPath, taxonRouteIsVali
 import "./TaxonomyPage.css";
 import OmicsAvailability from "./OmicsAvailability";
 
-export function TaxonPageView({ taxon, details, children, renderTaxonLink, maxWidth = 800, renderDetailLabel }: { taxon: Taxon; details: { meta: DataMeta[]; row: Map<string, string> } | null; children: ReactNode; renderTaxonLink?: (link: { rank: number; name: string; id?: string; source_column?: string }, content: ReactNode) => ReactNode; maxWidth?: string | number; renderDetailLabel?: (column: DataMeta) => ReactNode }) {
+export function TaxonPageView({ taxon, details, children, renderTaxonLink, maxWidth = 800, renderDetailLabel }: { taxon: Taxon; details: { meta: DataMeta[]; row: Map<string, string> } | null; children: ReactNode; renderTaxonLink?: (link: { rank: number; name: string; id?: string; source_column?: string }, content: ReactNode) => ReactNode; maxWidth?: string | number; renderDetailLabel?: (column: DataMeta, visibleColumns: DataMeta[]) => ReactNode }) {
   const destination = (link: { rank: number; name: string; id?: string; source_column?: string }, content: ReactNode) => renderTaxonLink ? renderTaxonLink(link, content) : <Link to={taxonPath(link)}>{content}</Link>;
   return <main className="taxon-page" style={{ position: "relative", padding: 24, maxWidth, margin: "0 auto" }}>
     <p style={{ color: "var(--color-muted)", margin: "0 0 4px" }}>Classification rank {taxon.rank}</p>

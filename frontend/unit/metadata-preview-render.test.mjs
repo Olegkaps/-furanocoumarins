@@ -1,10 +1,11 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { createElement } from "react";
+import { readFileSync } from "node:fs";
+import { cloneElement, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
-import { buildMetadataPreview } from "../src/Admin/metadataPreviewModel.mjs";
+import { buildMetadataPreview, reorderPreviewColumns } from "../src/Admin/metadataPreviewModel.mjs";
 
 // Transform the actual TSX without opening a browser, socket, or file watcher.
 const server = await createServer({
@@ -12,6 +13,9 @@ const server = await createServer({
   server: { middlewareMode: true, ws: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom",
   esbuild: { jsx: "automatic" },
+  plugins: [{ name: "metadata-order-controls-fixture", transform(code, id) {
+    if (id.endsWith("/Admin/MetadataPreview.tsx")) return `${code}\nexport { ColumnOrderControls, ReorderColumnsContext, ColumnDragContext };`;
+  } }],
 });
 after(() => server.close());
 const preview = await server.ssrLoadModule("/src/Admin/MetadataPreview.tsx");
@@ -227,3 +231,200 @@ test("preview provides sheet-qualified editor targets and a collapsed editor tog
   assert.doesNotMatch(html, />Edit<\/button>/);
   assert.doesNotMatch(html, /<label[^>]*>(?:(?!<\/label>).)*<button/);
 });
+
+const dragController = () => {
+  const controller = { session: { current: null }, update(value) { controller.session.current = value; } };
+  return controller;
+};
+const dragEvent = () => ({
+  preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; },
+  dataTransfer: { setData() {}, getData() { throw new Error("External drag data must not be read"); } },
+});
+const grip = tree => tree.props.children[1];
+const withReordering = child => createElement(preview.ReorderColumnsContext.Provider, { value() {} }, createElement(preview.ColumnDragContext.Provider, { value: dragController() }, child));
+
+test("results have icon-only side grips beside rows and the observation table, without repeated labels", () => {
+  const draft = structuredClone(document);
+  draft.sheets[1].columns.push(column("formula", { show_in_results: view(true, 2) }));
+  const html = renderToStaticMarkup(withReordering(createElement(preview.ResultsPreview, { model: buildMetadataPreview(draft) })));
+  assert.doesNotMatch(html, /Arrange fields|metadata-order-strip/);
+  assert.match(html, /Drag formula to reorder in Results table/);
+  assert.match(html, /Drag note to reorder in Results table/);
+  assert.match(html, /title="note: drag to reorder\./);
+  assert.match(html, /title="citation: drag to reorder\./);
+  const entityTable = html.match(/<table class="metadata-entity-table">[\s\S]*?<\/table>/)?.[0];
+  assert.match(entityTable, /<td>[^]*metadata-column-order[^]*Drag formula/);
+  assert.equal((entityTable.match(/>formula</g) ?? []).length, 1);
+  assert.match(html, /class="metadata-observation-table"><div class="metadata-order-rail"[^]*?<\/div><div class="table metadata-preview-scroll"><table/);
+  for (const rail of html.matchAll(/<div class="metadata-order-rail"[\s\S]*?<\/div>/g)) {
+    assert.equal((rail[0].match(/class="metadata-order-handle"/g) ?? []).length, 2);
+    assert.doesNotMatch(rail[0], />citation<|>note<|<small/);
+    for (const button of rail[0].matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)) assert.equal(button[1], '<span aria-hidden="true">⠿</span>');
+  }
+  const publicHtml = renderToStaticMarkup(createElement(preview.ResultsPreview, { model: buildMetadataPreview(draft) }));
+  assert.doesNotMatch(publicHtml, /metadata-order-rail|metadata-order-handle/);
+});
+
+test("side grips are positioned outside the rendered row or table without a separate panel", () => {
+  const css = readFileSync(new URL("../src/Admin/MetadataEditor.css", import.meta.url), "utf8");
+  assert.match(css, /td:has\(> \.metadata-column-order\) \{ position: relative;/);
+  assert.match(css, /table:has\(td > \.metadata-column-order\)[^}]*margin-left: 2rem/);
+  assert.match(css, /button\.metadata-order-handle \{ position: absolute; left: -2rem; top: 50%; transform: translateY\(-50%\)/);
+  assert.match(css, /\.unified-search button\.metadata-order-handle \{ left: auto; right: -2rem/);
+  assert.match(css, /\.metadata-observation-table \{ display: flex; align-items: flex-start/);
+  assert.match(css, /\.metadata-order-rail \{ display: flex; flex-direction: column/);
+  assert.doesNotMatch(css, /metadata-order-strip/);
+});
+
+test("grip dragging onto a field label reorders only on drop and can be repeated", () => {
+  const columns = [column("first", { sheet: "main", search: view(true, 1) }), column("second", { sheet: "main", search: view(true, 2) })];
+  const calls = [];
+  const props = { column: columns[0], columns, view: "search", horizontal: false, onReorder: (...args) => calls.push(args), controller: dragController(), children: "First label" };
+  const tree = preview.ColumnOrderControls(props);
+  assert.equal(grip(tree).props.draggable, true);
+  assert.equal(grip(tree).props["aria-label"], "Drag first to reorder in Search");
+  const last = preview.ColumnOrderControls({ ...props, column: columns[1] });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    grip(tree).props.onDragStart(dragEvent());
+    assert.equal(preview.ColumnOrderControls(props).props["data-dragging"], true);
+    const over = dragEvent();
+    last.props.onDragOver(over);
+    assert.equal(over.prevented, true);
+    assert.equal(over.dataTransfer.dropEffect, "move");
+    assert.equal(preview.ColumnOrderControls({ ...props, column: columns[1] }).props["data-drop-edge"], "after");
+    assert.equal(calls.length, attempt);
+    last.props.onDrop(dragEvent());
+    assert.equal(props.controller.session.current, null);
+  }
+  assert.deepEqual(calls, [["search", columns, 0, 1], ["search", columns, 0, 1]]);
+  const click = dragEvent();
+  grip(tree).props.onClick(click);
+  assert.equal(click.stopped, true);
+  assert.equal(click.prevented, true);
+  assert.equal(preview.ColumnOrderControls({ ...props, onReorder: undefined }).props.children, "First label");
+  assert.equal(preview.ColumnOrderControls({ ...props, columns: [columns[0]] }).props.children, "First label");
+  assert.equal(preview.ColumnOrderControls({ ...props, columns: [] }).props.children, "First label");
+});
+
+test("drag cancellation, outside drops, external drags and cross-group or cross-view drops do not reorder", () => {
+  const fields = [column("first", { sheet: "main", search: view(true), show_in_results: view(true) }), column("second", { sheet: "main", search: view(true), show_in_results: view(true) })];
+  const calls = [];
+  const props = { columns: fields, view: "search", horizontal: false, onReorder: (...args) => calls.push(args), controller: dragController() };
+  const source = preview.ColumnOrderControls({ ...props, column: fields[0] });
+  const target = preview.ColumnOrderControls({ ...props, column: fields[1] });
+  target.props.onDrop(dragEvent());
+  grip(source).props.onDragStart(dragEvent());
+  const group = fields.map(c => ({ ...c, sheet: "different" }));
+  for (const invalid of [preview.ColumnOrderControls({ ...props, column: group[1], columns: group }), preview.ColumnOrderControls({ ...props, column: fields[1], view: "show_in_results" })]) {
+    const over = dragEvent();
+    invalid.props.onDragOver(over);
+    assert.equal(over.prevented, undefined);
+    invalid.props.onDrop(dragEvent());
+  }
+  target.props.onDragOver(dragEvent());
+  target.props.onDragLeave({ currentTarget: { contains: () => false }, relatedTarget: null });
+  assert.equal(props.controller.session.current.to, null);
+  grip(source).props.onDragEnd();
+  target.props.onDrop(dragEvent());
+  grip(source).props.onDragStart(dragEvent());
+  source.props.onDrop(dragEvent());
+  assert.deepEqual(calls, []);
+});
+
+test("keyboard grip pickup previews a bounded position, drops once, and cancels without edits", () => {
+  const columns = [column("first", { sheet: "main", search: view(true) }), column("second", { sheet: "main", search: view(true) }), column("third", { sheet: "main", search: view(true) })];
+  const calls = [];
+  const controller = dragController();
+  const tree = preview.ColumnOrderControls({ column: columns[0], columns, view: "search", horizontal: false, onReorder: (...args) => calls.push(args), controller });
+  const key = value => grip(tree).props.onKeyDown({ ...dragEvent(), key: value });
+  key(" "); key("ArrowUp");
+  assert.equal(controller.session.current.to, 0);
+  key("ArrowRight"); key("ArrowDown"); key("ArrowDown");
+  assert.equal(controller.session.current.to, 2);
+  assert.deepEqual(calls, []);
+  key("Enter");
+  assert.deepEqual(calls, [["search", columns, 0, 2]]);
+  key(" "); key("ArrowDown"); key("Escape");
+  assert.equal(controller.session.current, null);
+  key(" "); key("ArrowDown"); grip(tree).props.onBlur();
+  assert.equal(controller.session.current, null);
+  assert.equal(calls.length, 1);
+});
+
+test("search labels show sibling order controls without nesting buttons or ordering generated fields", () => {
+  const draft = structuredClone(document);
+  draft.sheets[1].columns.push(column("other_chemical", { label: "Other chemical", search: view(true, 2) }));
+  const classification = draft.sheets[2].columns;
+  classification.push(
+    column("genus_rank", { search: view(true), classification: { level: 1 } }),
+    column("species_rank", { search: view(true), classification: { level: 0 } }),
+  );
+  const html = renderToStaticMarkup(createElement(preview.default, { document: draft, onEditColumn() {}, onReorderColumns() {} }));
+  assert.match(html, /Drag Chemical to reorder in Search/);
+  assert.match(html, /Drag Other chemical to reorder in Search/);
+  assert.doesNotMatch(html, /Drag species_rank \+ genus_rank/);
+  assert.doesNotMatch(html, /<button\b[^>]*>(?:(?!<\/button>)[\s\S])*<button\b/);
+  assert.doesNotMatch(html, /Drag smiles/);
+  assert.doesNotMatch(html, /metadata-order-button|Use the arrows|[←→↑]/);
+});
+
+test("mixed reference and entity search fields reorder within the public form's actual groups", () => {
+  const draft = structuredClone(document);
+  draft.sheets[1].columns.push(column("chemical_ref", { reference: true, search: view(true, 2) }));
+  draft.sheets[2].columns.push(column("species_ref", { reference: true, search: view(true, 2) }));
+  const model = buildMetadataPreview(draft);
+  const html = renderToStaticMarkup(createElement(preview.default, { document: draft, onReorderColumns() {} }));
+  assert.match(html, /Drag Chemical to reorder in Search/);
+  assert.match(html, /Drag chemical_ref to reorder in Search/);
+  assert.match(html, /Drag Species to reorder in Search/);
+  assert.match(html, /Drag species_ref to reorder in Search/);
+  assert.doesNotMatch(html, /Drag citation/);
+  // Exercise the callback passed to the actual public form, using its members.
+  const search = renderToStaticMarkup(createElement(searchApp.SearchForm, {
+    metadataColumns: model.search.map(c => ({ ...c, column: c.name, type: `${c.domain === "chemical" ? "chemical" : c.domain === "species" ? "specie" : "publication"}${c.reference ? " ref[]" : ""}${c.smiles ? " SMILES" : ""}` })),
+    fetchSuggestions: async () => [], onSearch() {},
+    columnLabel(c, label, members) {
+      if (c.column === "chemical_ref") assert.deepEqual(members.map(member => member.column), ["chemical", "chemical_ref"]);
+      if (c.column === "species_ref") assert.deepEqual(members.map(member => member.column), ["species", "species_ref"]);
+      return label;
+    },
+  }));
+  assert.match(search, /chemical_ref/);
+});
+
+for (const kind of ["chemical", "species"]) {
+  test(`${kind} page drags move to the next actually rendered detail`, () => {
+    const viewName = kind === "chemical" ? "show_on_chemical_page" : "show_on_species_page";
+    const sheetName = kind === "chemical" ? "structures" : "classification";
+    const field = (name, order, extra = {}) => column(name, { sheet: sheetName, domain: kind, [viewName]: view(true, order), ...extra });
+    const fields = kind === "chemical"
+      ? [field("name", 1), field("smiles", 2, { smiles: true, example: "CCO" }), field("formula", 3)]
+      : [field("name", 1), field("genus_gbif", 2, { classification: { level: 1, tag: "gbif" } }), field("genus_original", 3, { classification: { level: 1, tag: "default" } })];
+    const section = preview.EntityPagePreview({ kind, columns: fields });
+    const page = section.props.children.find(child => child?.props?.renderDetailLabel);
+    let peers;
+    const html = renderToStaticMarkup(withReordering(cloneElement(page, { renderDetailLabel: (column, visible) => {
+      const orderedLabel = page.props.renderDetailLabel(column, visible);
+      peers = orderedLabel.props.columns;
+      return orderedLabel;
+    } })));
+    const expected = kind === "chemical" ? ["name", "formula"] : ["name", "genus_original"];
+    assert.deepEqual(peers.map(c => c.name), expected);
+    assert.doesNotMatch(html, /Arrange fields|metadata-order-strip|metadata-order-rail/);
+    const table = html.match(/<table\b[\s\S]*?<\/table>/)?.[0];
+    assert.match(table, /<td[^>]*>[^]*metadata-column-order[^]*metadata-order-handle/);
+    assert.equal((table.match(/>name</g) ?? []).length, 1);
+    const draft = { schema_version: 2, importable: true, sheets: [{ name: sheetName, source_sheets: ["Source"], columns: fields }] };
+    let updated;
+    const props = { horizontal: false, controller: dragController(), onReorder: (...args) => { updated = reorderPreviewColumns(draft, ...args); } };
+    const controls = preview.ColumnOrderControls({ column: peers[0], columns: peers, view: viewName, ...props });
+    grip(controls).props.onDragStart(dragEvent());
+    const target = preview.ColumnOrderControls({ column: peers[1], columns: peers, view: viewName, ...props });
+    target.props.onDrop(dragEvent());
+    const result = updated.sheets[0].columns.filter(c => expected.includes(c.name)).sort((a, b) => a[viewName].order - b[viewName].order);
+    assert.deepEqual(result.map(c => c.name), [...expected].reverse());
+    const singleSection = preview.EntityPagePreview({ kind, columns: fields.slice(0, 2) });
+    const singlePage = singleSection.props.children.find(child => child?.props?.renderDetailLabel);
+    if (kind === "chemical") assert.doesNotMatch(renderToStaticMarkup(withReordering(singlePage)), /metadata-order-handle|metadata-order-rail/);
+  });
+}

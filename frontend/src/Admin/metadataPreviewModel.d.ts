@@ -1,4 +1,4 @@
-import type { MetadataViews } from "../shared/metadataViews";
+import type { MetadataView, MetadataViews } from "../shared/metadataViews";
 export type MetadataColumn = MetadataViews & {
   name: string; label?: string; description?: string; data_type: "text" | "set";
   primary_key?: boolean; external_sheet?: string; default_column?: string;
@@ -22,3 +22,4 @@ export function previewQuery(columns: PreviewColumn[], values: Record<string, st
 export function previewValue(column: PreviewColumn): string;
 export function columnDomain(sheetName: string, column: MetadataColumn): MetadataColumn["domain"];
 export function copyCommonColumn(sheetName: string, column: MetadataColumn): MetadataColumn;
+export function reorderPreviewColumns(document: MetadataDocument, view: MetadataView, peers: PreviewColumn[], from: number, to: number): MetadataDocument;
