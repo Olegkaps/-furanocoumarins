@@ -2,6 +2,10 @@ basePath: /
 definitions:
   admin_internal_presentation_http_search.MetadataResponse:
     properties:
+      generated_search_columns:
+        items:
+          $ref: '#/definitions/metadata.ResolvedGeneratedSearchColumn'
+        type: array
       metadata:
         items:
           $ref: '#/definitions/search.ColumnMeta'
@@ -16,12 +20,18 @@ definitions:
           additionalProperties: {}
           type: object
         type: array
+      entity_groups:
+        additionalProperties:
+          $ref: '#/definitions/search.EntityGroup'
+        type: object
       metadata:
         items:
           $ref: '#/definitions/search.ColumnMeta'
         type: array
       timestamp:
         type: string
+      truncated:
+        type: boolean
     type: object
   cassandra.Table:
     properties:
@@ -34,6 +44,8 @@ definitions:
       is_ok:
         example: true
         type: boolean
+      metadata_version:
+        type: integer
       name:
         example: furanocoumarins_v2
         type: string
@@ -48,6 +60,35 @@ definitions:
         type: string
       version:
         example: v2.0
+        type: string
+    type: object
+  metadata.Classification:
+    properties:
+      level:
+        type: integer
+      tag:
+        type: string
+    type: object
+  metadata.Presentation:
+    properties:
+      apply:
+        type: boolean
+      order:
+        type: integer
+    type: object
+  metadata.ResolvedGeneratedSearchColumn:
+    properties:
+      classification_tag:
+        type: string
+      column:
+        type: string
+      genus_column:
+        type: string
+      search:
+        $ref: '#/definitions/metadata.Presentation'
+      show_name:
+        type: string
+      species_column:
         type: string
     type: object
   response.ArticleValResponse:
@@ -85,17 +126,62 @@ definitions:
     type: object
   search.ColumnMeta:
     properties:
+      classification:
+        $ref: '#/definitions/metadata.Classification'
       column:
         example: species
+        type: string
+      data_type:
+        example: text
+        type: string
+      default_column:
         type: string
       description:
         example: Plant species name
         type: string
+      domain:
+        type: string
+      entity_count_key:
+        example: species
+        type: string
+      hidden:
+        type: boolean
+      link_template:
+        type: string
+      list_name:
+        type: boolean
       name:
         example: Species
         type: string
-      type:
-        example: text search
+      primary_key:
+        type: boolean
+      reference:
+        type: boolean
+      search:
+        $ref: '#/definitions/metadata.Presentation'
+      show_in_results:
+        $ref: '#/definitions/metadata.Presentation'
+      show_on_chemical_page:
+        $ref: '#/definitions/metadata.Presentation'
+      show_on_species_page:
+        $ref: '#/definitions/metadata.Presentation'
+      smiles:
+        type: boolean
+    type: object
+  search.EntityGroup:
+    properties:
+      columns:
+        items:
+          $ref: '#/definitions/search.ColumnMeta'
+        type: array
+      count_column:
+        type: string
+      items:
+        items:
+          additionalProperties: {}
+          type: object
+        type: array
+      primary_column:
         type: string
     type: object
 info:
@@ -307,7 +393,7 @@ paths:
       - auth
   /autocomplete/{column}:
     get:
-      description: Returns prefix-matched values for a column
+      description: Returns fuzzy case-insensitive values for a column
       parameters:
       - description: Column name
         example: species
@@ -370,7 +456,9 @@ paths:
     post:
       consumes:
       - multipart/form-data
-      description: Uploads Excel file and creates a new table
+      description: Imports an Excel workbook using the latest published metadata version,
+        pinned before workbook parsing. No metadata worksheet is read. Save metadata
+        first if no published version exists.
       parameters:
       - description: Excel file
         in: formData
@@ -553,6 +641,15 @@ paths:
         name: q
         required: true
         type: string
+      - description: Comma-separated registered columns (1-8); returns distinct projected
+          rows
+        in: query
+        name: columns
+        type: string
+      - description: Projection row limit (1-100, default 21); requires columns
+        in: query
+        name: limit
+        type: integer
       produces:
       - application/json
       responses:

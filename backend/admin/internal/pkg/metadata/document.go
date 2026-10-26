@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode"
 )
@@ -20,10 +19,11 @@ import (
 const MaxDocumentBytes = 1 << 20
 
 type Document struct {
-	SchemaVersion  int        `json:"schema_version"`
-	Importable     bool       `json:"importable"`
-	Sheets         []Sheet    `json:"sheets"`
-	LegacyMetadata [][]string `json:"legacy_metadata,omitempty"`
+	SchemaVersion          int                      `json:"schema_version"`
+	Importable             bool                     `json:"importable"`
+	Sheets                 []Sheet                  `json:"sheets"`
+	LegacyMetadata         [][]string               `json:"legacy_metadata,omitempty"`
+	GeneratedSearchColumns *[]GeneratedSearchColumn `json:"generated_search_columns,omitempty"`
 }
 type Sheet struct {
 	Name         string   `json:"name"`
@@ -105,61 +105,6 @@ func (c *Column) NormalizePresentation(order int) {
 			setting.Order = order
 		}
 	}
-}
-
-func (d Document) MarshalJSON() ([]byte, error) {
-	type plain Document
-	return json.Marshal(plain(d.NormalizePresentation()))
-}
-
-// UnmarshalJSON is the storage/read migration boundary. New drafts bypass it
-// so old boolean flags and result_order cannot enter newly published versions.
-func (d *Document) UnmarshalJSON(data []byte) error {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	var sheets []map[string]json.RawMessage
-	if err := json.Unmarshal(raw["sheets"], &sheets); err != nil {
-		return err
-	}
-	for _, sheet := range sheets {
-		var columns []map[string]json.RawMessage
-		if err := json.Unmarshal(sheet["columns"], &columns); err != nil {
-			return err
-		}
-		for _, column := range columns {
-			if column == nil {
-				return fmt.Errorf("metadata column must be an object")
-			}
-			for _, key := range []string{"search", "show_in_results", "show_on_chemical_page", "show_on_species_page"} {
-				flag := column[key]
-				if len(flag) == 0 || bytes.Equal(flag, []byte("true")) || bytes.Equal(flag, []byte("false")) {
-					setting := Presentation{Apply: bytes.Equal(flag, []byte("true"))}
-					if key == "show_in_results" && len(column["result_order"]) != 0 && !bytes.Equal(column["result_order"], []byte("null")) {
-						if err := json.Unmarshal(column["result_order"], &setting.Order); err != nil {
-							return err
-						}
-						setting.Order++
-					}
-					column[key], _ = json.Marshal(setting)
-				}
-			}
-			delete(column, "result_order")
-		}
-		sheet["columns"], _ = json.Marshal(columns)
-	}
-	raw["sheets"], _ = json.Marshal(sheets)
-	normalized, _ := json.Marshal(raw)
-	type plain Document
-	var value plain
-	decoder := json.NewDecoder(bytes.NewReader(normalized))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&value); err != nil {
-		return err
-	}
-	*d = Document(value).NormalizePresentation()
-	return nil
 }
 
 // Decode rejects misspellings rather than silently discarding editor fields.
@@ -545,7 +490,12 @@ func (d Document) Validate() error {
 			columns[strings.ToLower(c.Name)] = c
 		}
 	}
-	return nil
+	publicColumns := make([]Column, 0, len(columns))
+	for _, column := range columns {
+		publicColumns = append(publicColumns, column)
+	}
+	_, err = d.ResolveGeneratedSearchColumns(publicColumns)
+	return err
 }
 
 // EntityCountColumns returns the configured distinct-value identity for the
@@ -632,157 +582,19 @@ func validateLink(s string) error {
 	return nil
 }
 
-// Rows bridges the typed contract to the existing tested join implementation.
-// No synthetic workbook or metadata worksheet is created.
-func (d Document) Rows() (map[string][]string, error) {
-	if err := d.Validate(); err != nil {
-		return nil, err
-	}
-	d, err := d.ResolveJoins()
-	if err != nil {
-		return nil, err
-	}
-	rows := map[string][]string{}
-	index := 0
-	add := func(row []string) { index++; rows[strconv.Itoa(index)] = row }
-	for _, s := range d.Sheets {
-		for _, name := range s.SourceSheets {
-			add([]string{"__LIST__", name, s.Name, "", ""})
-		}
-		for _, c := range s.Columns {
-			if d.SchemaVersion >= 2 && inferredDomain(s.Name, c.ExternalSheet) == "publication" {
-				c.Domain = "publication"
-			}
-			add([]string{s.Name, c.Name, c.LegacyType(), c.Description, c.Label})
-		}
-	}
-	return rows, nil
-}
-func (c Column) LegacyType() string {
-	flags := []string{}
-	add := func(ok bool, flag string) {
-		if ok {
-			flags = append(flags, flag)
-		}
-	}
-	add(c.PrimaryKey, "primary")
-	add(c.Search.Apply, "search")
-	add(c.Hidden, "invisible")
-	add(c.Reference, "ref[]")
-	add(c.Smiles, "SMILES")
-	add(c.ListName, "list_name")
-	add(c.ShowOnChemicalPage.Apply, "chemical_page")
-	add(c.ShowOnSpeciesPage.Apply, "species_page")
-	if c.DataType == "set" {
-		if len(c.SetChoices) > 0 {
-			flags = append(flags, "set["+strings.Join(c.SetChoices, " ")+"]")
-		} else {
-			flags = append(flags, "set")
-		}
-	}
-	if c.ShowInResults.Apply {
-		flag := "table_"
-		if c.ShowInResults.Order > 0 {
-			flag += strconv.Itoa(c.ShowInResults.Order - 1)
-		}
-		flags = append(flags, flag)
-	}
-	add(c.Domain == "chemical", "chemical")
-	add(c.Domain == "species", "specie")
-	add(c.Domain == "publication", "publication")
-	if c.ExternalSheet != "" {
-		flags = append(flags, "external["+c.ExternalSheet+"]")
-	}
-	if c.DefaultColumn != "" {
-		flags = append(flags, "default["+c.DefaultColumn+"]")
-	}
-	if c.Classification != nil {
-		flag := "clas[" + strconv.Itoa(c.Classification.Level) + "]"
-		if c.Classification.Tag != "" {
-			flag += "[" + c.Classification.Tag + "]"
-		}
-		flags = append(flags, flag)
-	}
-	if c.LinkTemplate != "" {
-		flags = append(flags, "link["+c.LinkTemplate+"]")
-	}
-	return strings.Join(append(flags, c.LegacyFlags...), " ")
+func (c Column) IsChemicalNameList() bool {
+	return c.Name == "names" && c.DataType != "set" && c.Domain == "chemical"
 }
 
-var legacyToken = regexp.MustCompile(`(?:external|default|set|link)\[[^\[\]]+\]|clas\[[^\[\]]+\](?:\[[^\[\]]+\])?|ref\[\]|[^\s]+`)
+// DecodeColumn reads the current persisted structured column contract.
+func DecodeColumn(raw string) (Column, error) {
+	var column Column
+	err := json.Unmarshal([]byte(raw), &column)
+	return column, err
+}
 
-func ColumnFromLegacy(row []string) (Column, error) {
-	if len(row) != 5 {
-		return Column{}, fmt.Errorf("legacy metadata row requires five fields")
-	}
-	c := Column{Name: row[1], DataType: "text", Description: row[3], Label: row[4]}
-	for _, token := range legacyToken.FindAllString(row[2], -1) {
-		switch token {
-		case "primary":
-			c.PrimaryKey = true
-		case "search":
-			c.Search.Apply = true
-		case "invisible":
-			c.Hidden = true
-		case "SMILES", "smiles":
-			c.Smiles = true
-		case "list_name":
-			c.ListName = true
-		case "chemical":
-			c.Domain = "chemical"
-		case "specie":
-			c.Domain = "species"
-		case "publication":
-			c.Domain = "publication"
-		case "chemical_page":
-			c.ShowOnChemicalPage.Apply = true
-		case "species_page":
-			c.ShowOnSpeciesPage.Apply = true
-		case "ref[]":
-			c.Reference = true
-		case "set", "set[<>]":
-			c.DataType = "set"
-		case "table_chemical":
-			c.Domain = "chemical"
-			c.ShowInResults.Apply = true
-		case "table_specie":
-			c.Domain = "species"
-			c.ShowInResults.Apply = true
-		default:
-			arg := func(prefix string) string { return strings.TrimSuffix(strings.TrimPrefix(token, prefix+"["), "]") }
-			switch {
-			case strings.HasPrefix(token, "external["):
-				c.ExternalSheet = arg("external")
-			case strings.HasPrefix(token, "default["):
-				c.DefaultColumn = arg("default")
-			case strings.HasPrefix(token, "link["):
-				c.LinkTemplate = arg("link")
-			case strings.HasPrefix(token, "set["):
-				c.DataType = "set"
-				c.SetChoices = strings.Fields(arg("set"))
-			case strings.HasPrefix(token, "clas["):
-				parts := strings.Split(arg("clas"), "][")
-				level, e := strconv.Atoi(parts[0])
-				if e != nil {
-					return c, e
-				}
-				c.Classification = &Classification{Level: level}
-				if len(parts) > 1 {
-					c.Classification.Tag = parts[1]
-				}
-			case strings.HasPrefix(token, "table_"):
-				c.ShowInResults.Apply = true
-				if token != "table_" {
-					order, e := strconv.Atoi(strings.TrimPrefix(token, "table_"))
-					if e != nil {
-						return c, e
-					}
-					c.ShowInResults.Order = order + 1
-				}
-			default:
-				c.LegacyFlags = append(c.LegacyFlags, token)
-			}
-		}
-	}
-	return c, nil
+func DecodeColumns(raw []byte) ([]Column, error) {
+	var columns []Column
+	err := json.Unmarshal(raw, &columns)
+	return columns, err
 }

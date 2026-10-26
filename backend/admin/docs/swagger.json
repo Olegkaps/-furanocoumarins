@@ -1,1005 +1,1075 @@
 {
-    "basePath": "/",
-    "definitions": {
-        "admin_internal_presentation_http_search.MetadataResponse": {
-            "additionalProperties": false,
-            "example": {
-                "metadata": [
-                    {
-                        "column": "species",
-                        "description": "Plant species name",
-                        "name": "Species",
-                        "type": "text search"
-                    }
-                ],
-                "timestamp": "2026-01-15T12:00:00Z"
-            },
-            "properties": {
-                "metadata": {
-                    "items": {
-                        "$ref": "#/definitions/search.ColumnMeta"
-                    },
-                    "type": "array"
-                },
-                "timestamp": {
-                    "type": "string"
-                }
-            },
-            "type": "object"
-        },
-        "admin_internal_presentation_http_search.SearchResponse": {
-            "additionalProperties": false,
-            "example": {
-                "data": [
-                    {
-                        "smiles": "O=C1Oc2ccccc2C=C1",
-                        "species": "Angelica archangelica"
-                    }
-                ],
-                "metadata": [
-                    {
-                        "column": "species",
-                        "description": "Plant species name",
-                        "name": "Species",
-                        "type": "text search"
-                    }
-                ],
-                "timestamp": "2026-01-15T12:00:00Z"
-            },
-            "properties": {
-                "data": {
-                    "description": "Result rows (dynamic columns)",
-                    "items": {
-                        "additionalProperties": true,
-                        "example": {
-                            "smiles": "O=C1Oc2ccccc2C=C1",
-                            "species": "Angelica archangelica"
-                        },
-                        "type": "object"
-                    },
-                    "type": "array"
-                },
-                "metadata": {
-                    "items": {
-                        "$ref": "#/definitions/search.ColumnMeta"
-                    },
-                    "type": "array"
-                },
-                "timestamp": {
-                    "type": "string"
-                }
-            },
-            "type": "object"
-        },
-        "cassandra.Table": {
-            "additionalProperties": false,
-            "example": {
-                "created_at": "2026-01-15T12:00:00Z",
-                "is_active": true,
-                "is_ok": true,
-                "name": "furanocoumarins_v2",
-                "tableData": "chemdb.data_2026_01_15T12_00_00_000",
-                "tableMeta": "chemdb.meta_2026_01_15T12_00_00_000",
-                "tableSpecies": "chemdb.species_2026_01_15T12_00_00_000",
-                "version": "v2.0"
-            },
-            "properties": {
-                "created_at": {
-                    "example": "2026-01-15T12:00:00Z",
-                    "type": "string"
-                },
-                "is_active": {
-                    "example": true,
-                    "type": "boolean"
-                },
-                "is_ok": {
-                    "example": true,
-                    "type": "boolean"
-                },
-                "name": {
-                    "example": "furanocoumarins_v2",
-                    "type": "string"
-                },
-                "tableData": {
-                    "example": "chemdb.data_2026_01_15T12_00_00_000",
-                    "type": "string"
-                },
-                "tableMeta": {
-                    "example": "chemdb.meta_2026_01_15T12_00_00_000",
-                    "type": "string"
-                },
-                "tableSpecies": {
-                    "example": "chemdb.species_2026_01_15T12_00_00_000",
-                    "type": "string"
-                },
-                "version": {
-                    "example": "v2.0",
-                    "type": "string"
-                }
-            },
-            "type": "object"
-        },
-        "response.ArticleValResponse": {
-            "additionalProperties": false,
-            "example": {
-                "val": "@article{key2024,\n  author = {Smith, J.},\n  title = {Title},\n  year = {2024}\n}"
-            },
-            "properties": {
-                "val": {
-                    "example": "@article{key2024,\n  author = {Smith, J.},\n  title = {Title},\n  year = {2024}\n}",
-                    "type": "string"
-                }
-            },
-            "type": "object"
-        },
-        "response.ErrorResponse": {
-            "additionalProperties": false,
-            "example": {
-                "error": "error message"
-            },
-            "properties": {
-                "error": {
-                    "example": "error message",
-                    "type": "string"
-                }
-            },
-            "type": "object"
-        },
-        "response.TokenResponse": {
-            "additionalProperties": false,
-            "example": {
-                "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-            },
-            "properties": {
-                "token": {
-                    "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-                    "type": "string"
-                }
-            },
-            "type": "object"
-        },
-        "search.AutocompleteResponse": {
-            "additionalProperties": false,
-            "example": {
-                "values": [
-                    "Angelica archangelica",
-                    "Angelica dahurica"
-                ]
-            },
-            "properties": {
-                "values": {
-                    "example": [
-                        "Angelica archangelica",
-                        "Angelica dahurica"
-                    ],
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array"
-                }
-            },
-            "type": "object"
-        },
-        "search.ColumnMeta": {
-            "additionalProperties": false,
-            "example": {
-                "column": "species",
-                "description": "Plant species name",
-                "name": "Species",
-                "type": "text search"
-            },
-            "properties": {
-                "column": {
-                    "example": "species",
-                    "type": "string"
-                },
-                "description": {
-                    "example": "Plant species name",
-                    "type": "string"
-                },
-                "name": {
-                    "example": "Species",
-                    "type": "string"
-                },
-                "type": {
-                    "example": "text search",
-                    "type": "string"
-                }
-            },
-            "type": "object"
+  "swagger": "2.0",
+  "info": {
+    "description": "API for Furocoumarins admin backend",
+    "title": "Furocoumarins Admin API",
+    "contact": {},
+    "version": "1.0"
+  },
+  "basePath": "/",
+  "paths": {
+    "/article/{id}": {
+      "get": {
+        "description": "Returns bibtex text for the given article ID",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "bibtex"
+        ],
+        "summary": "Get article by ID",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "key2024",
+            "description": "Article ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/response.ArticleValResponse"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
         }
+      }
     },
-    "info": {
-        "contact": {},
-        "description": "API for Furocoumarins admin backend",
-        "title": "Furocoumarins Admin API",
-        "version": "1.0"
-    },
-    "paths": {
-        "/article/{id}": {
-            "get": {
-                "description": "Returns bibtex text for the given article ID",
-                "parameters": [
-                    {
-                        "description": "Article ID",
-                        "example": "key2024",
-                        "in": "path",
-                        "name": "id",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.ArticleValResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Get article by ID",
-                "tags": [
-                    "bibtex"
-                ]
+    "/auth/change-password": {
+      "post": {
+        "description": "Sends password reset link to user email",
+        "consumes": [
+          "application/x-www-form-urlencoded"
+        ],
+        "tags": [
+          "auth"
+        ],
+        "summary": "Request password change",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "admin@example.com",
+            "description": "Username or email",
+            "name": "uname_or_email",
+            "in": "formData",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
             }
-        },
-        "/auth/change-password": {
-            "post": {
-                "consumes": [
-                    "application/x-www-form-urlencoded"
-                ],
-                "description": "Sends password reset link to user email",
-                "parameters": [
-                    {
-                        "description": "Username or email",
-                        "example": "admin@example.com",
-                        "in": "formData",
-                        "name": "uname_or_email",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Request password change",
-                "tags": [
-                    "auth"
-                ]
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
             }
-        },
-        "/auth/confirm-login-mail": {
-            "post": {
-                "consumes": [
-                    "application/x-www-form-urlencoded"
-                ],
-                "description": "Exchanges word from email link for JWT token",
-                "parameters": [
-                    {
-                        "description": "Token from email link",
-                        "example": "linAbCdEf123",
-                        "in": "formData",
-                        "name": "word",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.TokenResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Confirm login via magic link",
-                "tags": [
-                    "auth"
-                ]
-            }
-        },
-        "/auth/confirm-password-change": {
-            "post": {
-                "consumes": [
-                    "application/x-www-form-urlencoded"
-                ],
-                "description": "Sets new password using token from email link",
-                "parameters": [
-                    {
-                        "description": "Token from email link",
-                        "example": "pswXyZ987",
-                        "in": "formData",
-                        "name": "word",
-                        "required": true,
-                        "type": "string"
-                    },
-                    {
-                        "description": "New password",
-                        "example": "new-secret",
-                        "in": "formData",
-                        "name": "password",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Confirm password change",
-                "tags": [
-                    "auth"
-                ]
-            }
-        },
-        "/auth/login": {
-            "post": {
-                "consumes": [
-                    "application/x-www-form-urlencoded"
-                ],
-                "description": "Returns JWT token on success",
-                "parameters": [
-                    {
-                        "description": "Username or email",
-                        "example": "admin@example.com",
-                        "in": "formData",
-                        "name": "uname_or_email",
-                        "required": true,
-                        "type": "string"
-                    },
-                    {
-                        "description": "Password",
-                        "example": "secret",
-                        "in": "formData",
-                        "name": "password",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.TokenResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Login with username/email and password",
-                "tags": [
-                    "auth"
-                ]
-            }
-        },
-        "/auth/login-mail": {
-            "post": {
-                "consumes": [
-                    "application/x-www-form-urlencoded"
-                ],
-                "description": "Sends a magic link to user email for passwordless login",
-                "parameters": [
-                    {
-                        "description": "Username or email",
-                        "example": "admin@example.com",
-                        "in": "formData",
-                        "name": "uname_or_email",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Request login link by email",
-                "tags": [
-                    "auth"
-                ]
-            }
-        },
-        "/auth/renew-token": {
-            "post": {
-                "description": "Returns new JWT token for authenticated user",
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.TokenResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Renew JWT token",
-                "tags": [
-                    "auth"
-                ]
-            }
-        },
-        "/autocomplete/{column}": {
-            "get": {
-                "description": "Returns prefix-matched values for a column",
-                "parameters": [
-                    {
-                        "description": "Column name",
-                        "example": "species",
-                        "in": "path",
-                        "name": "column",
-                        "required": true,
-                        "type": "string"
-                    },
-                    {
-                        "description": "Prefix to match",
-                        "example": "Angel",
-                        "in": "query",
-                        "name": "value",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/search.AutocompleteResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Autocomplete column values",
-                "tags": [
-                    "search"
-                ]
-            }
-        },
-        "/bibtex": {
-            "put": {
-                "consumes": [
-                    "multipart/form-data"
-                ],
-                "description": "Uploads bibtex file and updates Cassandra",
-                "parameters": [
-                    {
-                        "description": "Bibtex file",
-                        "in": "formData",
-                        "name": "file",
-                        "required": true,
-                        "type": "file"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Update bibtex file",
-                "tags": [
-                    "bibtex"
-                ]
-            }
-        },
-        "/create-table": {
-            "post": {
-                "consumes": [
-                    "multipart/form-data"
-                ],
-                "description": "Uploads Excel file and creates a new table",
-                "parameters": [
-                    {
-                        "description": "Excel file",
-                        "in": "formData",
-                        "name": "file",
-                        "required": true,
-                        "type": "file"
-                    },
-                    {
-                        "description": "Table name",
-                        "example": "furanocoumarins_v2",
-                        "in": "formData",
-                        "name": "name",
-                        "type": "string"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Create table from Excel file",
-                "tags": [
-                    "tables"
-                ]
-            }
-        },
-        "/get-tables-list": {
-            "post": {
-                "description": "Returns all tables from Cassandra",
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "items": {
-                                "$ref": "#/definitions/cassandra.Table"
-                            },
-                            "type": "array"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Get list of all tables",
-                "tags": [
-                    "tables"
-                ]
-            }
-        },
-        "/make-table-active/{timestamp}": {
-            "post": {
-                "description": "Sets the given table as the active one",
-                "parameters": [
-                    {
-                        "description": "Table timestamp",
-                        "example": "2026-01-15T12:00:00.000Z",
-                        "in": "path",
-                        "name": "timestamp",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Activate table by timestamp",
-                "tags": [
-                    "tables"
-                ]
-            }
-        },
-        "/metadata": {
-            "get": {
-                "description": "Returns metadata and timestamp of the active table",
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/admin_internal_presentation_http_search.MetadataResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Get current table metadata",
-                "tags": [
-                    "search"
-                ]
-            }
-        },
-        "/pages/{name}": {
-            "get": {
-                "description": "Returns markdown content of a page from S3",
-                "parameters": [
-                    {
-                        "description": "Page name",
-                        "example": "about",
-                        "in": "path",
-                        "name": "name",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "text/markdown"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Markdown content",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Get page content by name",
-                "tags": [
-                    "pages"
-                ]
-            },
-            "put": {
-                "consumes": [
-                    "application/octet-stream"
-                ],
-                "description": "Uploads markdown content for a page (admin only)",
-                "parameters": [
-                    {
-                        "description": "Page name",
-                        "example": "about",
-                        "in": "path",
-                        "name": "name",
-                        "required": true,
-                        "type": "string"
-                    },
-                    {
-                        "description": "Markdown content",
-                        "example": "# About\\n\\nPlatform for furanocoumarins analysis.",
-                        "in": "body",
-                        "name": "body",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Create or update page",
-                "tags": [
-                    "pages"
-                ]
-            }
-        },
-        "/ping": {
-            "get": {
-                "description": "Returns 200 OK for liveness/readiness checks",
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    }
-                },
-                "summary": "Health check ping",
-                "tags": [
-                    "health"
-                ]
-            }
-        },
-        "/search": {
-            "get": {
-                "description": "Searches the active table by query string",
-                "parameters": [
-                    {
-                        "description": "Search query",
-                        "example": "species = 'Angelica'",
-                        "in": "query",
-                        "name": "q",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/admin_internal_presentation_http_search.SearchResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "summary": "Search main app data",
-                "tags": [
-                    "search"
-                ]
-            }
-        },
-        "/table/{timestamp}": {
-            "delete": {
-                "description": "Deletes the table with the given timestamp",
-                "parameters": [
-                    {
-                        "description": "Table timestamp",
-                        "example": "2026-01-15T12:00:00.000Z",
-                        "in": "path",
-                        "name": "timestamp",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Delete table by timestamp",
-                "tags": [
-                    "tables"
-                ]
-            }
-        },
-        "/tables": {
-            "delete": {
-                "description": "Deletes all tables that are not marked as OK",
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Delete all bad tables",
-                "tags": [
-                    "tables"
-                ]
-            }
+          }
         }
+      }
     },
-    "securityDefinitions": {
-        "BearerAuth": {
-            "in": "header",
-            "name": "Authorization",
-            "type": "apiKey"
+    "/auth/confirm-login-mail": {
+      "post": {
+        "description": "Exchanges word from email link for JWT token",
+        "consumes": [
+          "application/x-www-form-urlencoded"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "auth"
+        ],
+        "summary": "Confirm login via magic link",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "linAbCdEf123",
+            "description": "Token from email link",
+            "name": "word",
+            "in": "formData",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/response.TokenResponse"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
         }
+      }
     },
-    "swagger": "2.0"
+    "/auth/confirm-password-change": {
+      "post": {
+        "description": "Sets new password using token from email link",
+        "consumes": [
+          "application/x-www-form-urlencoded"
+        ],
+        "tags": [
+          "auth"
+        ],
+        "summary": "Confirm password change",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "pswXyZ987",
+            "description": "Token from email link",
+            "name": "word",
+            "in": "formData",
+            "required": true
+          },
+          {
+            "type": "string",
+            "example": "new-secret",
+            "description": "New password",
+            "name": "password",
+            "in": "formData",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "description": "Returns JWT token on success",
+        "consumes": [
+          "application/x-www-form-urlencoded"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "auth"
+        ],
+        "summary": "Login with username/email and password",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "admin@example.com",
+            "description": "Username or email",
+            "name": "uname_or_email",
+            "in": "formData",
+            "required": true
+          },
+          {
+            "type": "string",
+            "example": "secret",
+            "description": "Password",
+            "name": "password",
+            "in": "formData",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/response.TokenResponse"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/auth/login-mail": {
+      "post": {
+        "description": "Sends a magic link to user email for passwordless login",
+        "consumes": [
+          "application/x-www-form-urlencoded"
+        ],
+        "tags": [
+          "auth"
+        ],
+        "summary": "Request login link by email",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "admin@example.com",
+            "description": "Username or email",
+            "name": "uname_or_email",
+            "in": "formData",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/auth/renew-token": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Returns new JWT token for authenticated user",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "auth"
+        ],
+        "summary": "Renew JWT token",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/response.TokenResponse"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/autocomplete/{column}": {
+      "get": {
+        "description": "Returns fuzzy case-insensitive values for a column",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "search"
+        ],
+        "summary": "Autocomplete column values",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "species",
+            "description": "Column name",
+            "name": "column",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "example": "Angel",
+            "description": "Prefix to match",
+            "name": "value",
+            "in": "query",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/search.AutocompleteResponse"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/bibtex": {
+      "put": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Uploads bibtex file and updates Cassandra",
+        "consumes": [
+          "multipart/form-data"
+        ],
+        "tags": [
+          "bibtex"
+        ],
+        "summary": "Update bibtex file",
+        "parameters": [
+          {
+            "type": "file",
+            "description": "Bibtex file",
+            "name": "file",
+            "in": "formData",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/create-table": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Imports an Excel workbook using the latest published metadata version, pinned before workbook parsing. No metadata worksheet is read. Save metadata first if no published version exists.",
+        "consumes": [
+          "multipart/form-data"
+        ],
+        "tags": [
+          "tables"
+        ],
+        "summary": "Create table from Excel file",
+        "parameters": [
+          {
+            "type": "file",
+            "description": "Excel file",
+            "name": "file",
+            "in": "formData",
+            "required": true
+          },
+          {
+            "type": "string",
+            "example": "furanocoumarins_v2",
+            "description": "Table name",
+            "name": "name",
+            "in": "formData"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/get-tables-list": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Returns all tables from Cassandra",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "tables"
+        ],
+        "summary": "Get list of all tables",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/cassandra.Table"
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/make-table-active/{timestamp}": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Sets the given table as the active one",
+        "tags": [
+          "tables"
+        ],
+        "summary": "Activate table by timestamp",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "2026-01-15T12:00:00.000Z",
+            "description": "Table timestamp",
+            "name": "timestamp",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/metadata": {
+      "get": {
+        "description": "Returns metadata and timestamp of the active table",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "search"
+        ],
+        "summary": "Get current table metadata",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/admin_internal_presentation_http_search.MetadataResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/pages/{name}": {
+      "get": {
+        "description": "Returns markdown content of a page from S3",
+        "produces": [
+          "text/markdown"
+        ],
+        "tags": [
+          "pages"
+        ],
+        "summary": "Get page content by name",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "about",
+            "description": "Page name",
+            "name": "name",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Markdown content",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      },
+      "put": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Uploads markdown content for a page (admin only)",
+        "consumes": [
+          "application/octet-stream"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "pages"
+        ],
+        "summary": "Create or update page",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "about",
+            "description": "Page name",
+            "name": "name",
+            "in": "path",
+            "required": true
+          },
+          {
+            "example": "# About\\n\\nPlatform for furanocoumarins analysis.",
+            "description": "Markdown content",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/ping": {
+      "get": {
+        "description": "Returns 200 OK for liveness/readiness checks",
+        "tags": [
+          "health"
+        ],
+        "summary": "Health check ping",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/search": {
+      "get": {
+        "description": "Searches the active table by query string",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "search"
+        ],
+        "summary": "Search main app data",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "species = 'Angelica'",
+            "description": "Search query",
+            "name": "q",
+            "in": "query",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "Comma-separated registered columns (1-8); returns distinct projected rows",
+            "name": "columns",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "Projection row limit (1-100, default 21); requires columns",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/admin_internal_presentation_http_search.SearchResponse"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/table/{timestamp}": {
+      "delete": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Deletes the table with the given timestamp",
+        "tags": [
+          "tables"
+        ],
+        "summary": "Delete table by timestamp",
+        "parameters": [
+          {
+            "type": "string",
+            "example": "2026-01-15T12:00:00.000Z",
+            "description": "Table timestamp",
+            "name": "timestamp",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "/tables": {
+      "delete": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Deletes all tables that are not marked as OK",
+        "tags": [
+          "tables"
+        ],
+        "summary": "Delete all bad tables",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/response.ErrorResponse"
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "admin_internal_presentation_http_search.MetadataResponse": {
+      "type": "object",
+      "properties": {
+        "generated_search_columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/metadata.ResolvedGeneratedSearchColumn"
+          }
+        },
+        "metadata": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/search.ColumnMeta"
+          }
+        },
+        "timestamp": {
+          "type": "string"
+        }
+      }
+    },
+    "admin_internal_presentation_http_search.SearchResponse": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "entity_groups": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/search.EntityGroup"
+          }
+        },
+        "metadata": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/search.ColumnMeta"
+          }
+        },
+        "timestamp": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "cassandra.Table": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string",
+          "example": "2026-01-15T12:00:00Z"
+        },
+        "is_active": {
+          "type": "boolean",
+          "example": true
+        },
+        "is_ok": {
+          "type": "boolean",
+          "example": true
+        },
+        "metadata_version": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string",
+          "example": "furanocoumarins_v2"
+        },
+        "tableData": {
+          "type": "string",
+          "example": "chemdb.data_2026_01_15T12_00_00_000"
+        },
+        "tableMeta": {
+          "type": "string",
+          "example": "chemdb.meta_2026_01_15T12_00_00_000"
+        },
+        "tableSpecies": {
+          "type": "string",
+          "example": "chemdb.species_2026_01_15T12_00_00_000"
+        },
+        "version": {
+          "type": "string",
+          "example": "v2.0"
+        }
+      }
+    },
+    "metadata.Classification": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer"
+        },
+        "tag": {
+          "type": "string"
+        }
+      }
+    },
+    "metadata.Presentation": {
+      "type": "object",
+      "properties": {
+        "apply": {
+          "type": "boolean"
+        },
+        "order": {
+          "type": "integer"
+        }
+      }
+    },
+    "metadata.ResolvedGeneratedSearchColumn": {
+      "type": "object",
+      "properties": {
+        "classification_tag": {
+          "type": "string"
+        },
+        "column": {
+          "type": "string"
+        },
+        "genus_column": {
+          "type": "string"
+        },
+        "search": {
+          "$ref": "#/definitions/metadata.Presentation"
+        },
+        "show_name": {
+          "type": "string"
+        },
+        "species_column": {
+          "type": "string"
+        }
+      }
+    },
+    "response.ArticleValResponse": {
+      "type": "object",
+      "properties": {
+        "val": {
+          "type": "string",
+          "example": "@article{key2024,\n  author = {Smith, J.},\n  title = {Title},\n  year = {2024}\n}"
+        }
+      }
+    },
+    "response.ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "example": "error message"
+        }
+      }
+    },
+    "response.TokenResponse": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        }
+      }
+    },
+    "search.AutocompleteResponse": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "example": [
+            "Angelica archangelica",
+            "Angelica dahurica"
+          ]
+        }
+      }
+    },
+    "search.ColumnMeta": {
+      "type": "object",
+      "properties": {
+        "classification": {
+          "$ref": "#/definitions/metadata.Classification"
+        },
+        "column": {
+          "type": "string",
+          "example": "species"
+        },
+        "data_type": {
+          "type": "string",
+          "example": "text"
+        },
+        "default_column": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "example": "Plant species name"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "entity_count_key": {
+          "type": "string",
+          "example": "species"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "link_template": {
+          "type": "string"
+        },
+        "list_name": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "example": "Species"
+        },
+        "primary_key": {
+          "type": "boolean"
+        },
+        "reference": {
+          "type": "boolean"
+        },
+        "search": {
+          "$ref": "#/definitions/metadata.Presentation"
+        },
+        "show_in_results": {
+          "$ref": "#/definitions/metadata.Presentation"
+        },
+        "show_on_chemical_page": {
+          "$ref": "#/definitions/metadata.Presentation"
+        },
+        "show_on_species_page": {
+          "$ref": "#/definitions/metadata.Presentation"
+        },
+        "smiles": {
+          "type": "boolean"
+        }
+      }
+    },
+    "search.EntityGroup": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/search.ColumnMeta"
+          }
+        },
+        "count_column": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "primary_column": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "securityDefinitions": {
+    "BearerAuth": {
+      "type": "apiKey",
+      "name": "Authorization",
+      "in": "header"
+    }
+  }
 }

@@ -21,8 +21,10 @@ accounts, invitations, bans, roles, sessions, and signing-key rotation.
   `backend/admin/cmd/import-furanocoumarins` — side-owned offline identity import.
 - `backend/admin/internal/application/create` — workbook validation, unjoined
   source preservation, and joined search-table construction.
-- `backend/admin/internal/pkg/metadata` — structured import definitions and
-  legacy declaration conversion; independent of persistence and presentation.
+- `backend/admin/internal/pkg/metadata` — canonical structured import definitions;
+  independent of persistence and presentation.
+- `backend/admin/internal/migration/metadatastorage` — historical metadata
+  conversion used only by the one-time storage migration and offline cutover.
 - `backend/admin/internal/migration/cassandrapostgres` and
   `backend/admin/cmd/migrate-cassandra-postgres` — offline scientific-data cutover;
   Cassandra is not a runtime dependency.
@@ -134,13 +136,26 @@ processing, persist its ID in `tables.metadata_version`, and use its worksheet
 mappings instead of reading a workbook metadata sheet. Structured and raw JSON
 editors modify the same document. Physical column types are text and text sets;
 search, result placement, SMILES, references and classification are semantics,
-not extra SQL types. Set autocomplete values come from stored rows through the backend, never from metadata choices. New imports store bare set declarations in runtime metadata; legacy choices remain readable in original declarations and immutable definitions.
+not extra SQL types. Set autocomplete values come from stored rows through the
+backend, never from metadata choices. New imports use structured column definitions
+directly; do not serialize them to declaration strings and parse them again.
+Historical declaration decoding belongs only to the one-time storage migration,
+not runtime readers. The migration normalizes representation without changing
+definition semantics, version IDs, dataset pins, or scientific rows.
+
+Public metadata, search, source catalogs, and autocomplete expose structured
+column semantics (`data_type`, `classification`, `domain`, `smiles`, `reference`,
+`link_template`, and presentation objects), never a legacy `type` declaration.
+Frontend consumers and metadata previews use this same contract without legacy
+token parsing. Invalidate persisted response-cache keys when changing this contract.
+Species ID pages fetch details using the source catalog's primary column and ID;
+never infer that identity from the first classification column or an epithet.
 
 Presentation fields `search`, `show_in_results`, `show_on_chemical_page`, and
 `show_on_species_page` use `{ "apply": boolean, "order": positive integer }`.
 Orders are one-based and independent per view; ties preserve source order.
-Historical reads normalize boolean fields and zero-based `result_order` without
-rewriting stored versions or dataset pins. New drafts and the UI use only the
+Startup migrates historical boolean fields and zero-based `result_order` once;
+runtime readers accept only the object format. New drafts and the UI use only the
 object format; newly published definitions persist it. Runtime views and editor
 previews share the same placement and ordering rules. Runtime settings come from
 the pinned dataset definition. `hidden` suppresses presentation while preserving
@@ -182,7 +197,14 @@ description warns that stereochemistry may be partial or unspecified and that
 SMILES must be inspected when counting stereochemical entities.
 
 Startup and scientific-data migration backfill historical dataset definitions
-idempotently without rewriting scientific rows. Source catalogs can recover
+and atomically migrate stored metadata to the current representation. Per-dataset
+and per-definition storage-version markers prevent repeated conversion; new writes
+are already current. Stop the old backend and finish or stop its imports before
+this upgrade: its writers do not participate in the new migration lock. Preserve
+a database backup before deployment. A legacy-backend rollback requires restoring
+that compatible backup, not only reverting the image. Scientific rows and pinned
+IDs are unchanged.
+Source catalogs can recover
 original declarations and worksheet names, but not the order of multiple names
 stored in a legacy set. Joined-only metadata is an incomplete, unpublished
 archive: do not invent original worksheet mappings or keys. Preserve provenance
@@ -199,12 +221,18 @@ parentheses override precedence. Double apostrophes inside literals; never
 interpolate literal values into SQL. Keep parser size, nesting and condition
 limits when extending the grammar.
 
-The guided search also exposes a virtual genus + species autocomplete column.
-It combines searchable classification ranks 0 and 1 only within the same tag,
-using actual observation pairs. Suggestions carry physical-column conditions;
-selection becomes a genus AND species expression. Generated suggestions contain full names; genus-only values belong to the ordinary genus column.
+The Metadata editor configures `generated_search_columns`: classification-tag
+genus + species fields with independent `search.apply` and `search.order` settings.
+Explicit configurations pair unique, non-hidden ranks 0 and 1 within the same tag
+even when their physical columns have search disabled. An explicit empty list
+disables generated fields; an omitted configuration retains the historical
+combined searchable-rank field. Use the dataset's pinned definition for public
+metadata and autocomplete, never the latest unpublished definition.
+Suggestions use actual observation pairs and carry physical-column conditions;
+selection becomes a genus AND species expression. Generated suggestions contain
+full names; genus-only values belong to the ordinary genus column. Generated
+field identifiers are autocomplete-only and must never enter the query grammar.
 Guided search defaults to OR and offers an Any (OR) / All (AND) selector for combining selections and any remaining typed value. Keep each full-name pair grouped with AND and the typed value’s alternative columns grouped with OR.
-The virtual identifier is autocomplete-only and must never enter the query grammar.
 
 Query-line and comparison autocomplete share `frontend/src/SearchApp/QueryInput`
 and its completion helper. Suggest registered columns, including classification

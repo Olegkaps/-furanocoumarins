@@ -4,8 +4,8 @@ import { columnViews } from "./metadata-fixture";
 
 const molecule = "O=c1ccc2cc3occc3cc2o1";
 const metadata = [
-  { column: "smiles", show_name: "Chemical structure", type: "chemical SMILES", ...columnViews({ search: true, order: 1 }) },
-  { column: "name", show_name: "Chemical name", type: "chemical search", ...columnViews({ search: true, order: 2 }) },
+  { column: "smiles", show_name: "Chemical structure", data_type: "text", domain: "chemical", smiles: true, ...columnViews({ search: true, order: 1 }) },
+  { column: "name", show_name: "Chemical name", data_type: "text", domain: "chemical", ...columnViews({ search: true, order: 2 }) },
 ];
 test.beforeEach(async ({ page }) => {
   await mockSavedSearches(page);

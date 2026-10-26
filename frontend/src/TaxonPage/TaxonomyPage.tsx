@@ -34,9 +34,8 @@ export default function TaxonPage() {
   const legacyName = params.get("name")?.trim() ?? "";
   const [source, setSource] = useState<SourceEntityRecord | null>(null);
   const [sourceLoaded, setSourceLoaded] = useState(!id);
-  const speciesColumn = source?.columns.find(column => /clas\[0\]/.test(column.type));
   const rank = id ? 0 : legacyRank;
-  const name = id && speciesColumn ? String(source?.item[speciesColumn.column] ?? "").trim() : legacyName;
+  const name = legacyName;
   // An ID route has its identity before its source-row detail request finishes.
   // Do not make taxonomy loading depend on that second request: transient source
   // catalog failures used to leave every /species/:id page looking nonexistent.
@@ -80,19 +79,24 @@ export default function TaxonPage() {
   useEffect(() => {
     setDetails(null);
     if (rank !== 0 || !taxon?.query_column) return;
+    if (id && !source) return;
+    // Source IDs identify one row even when taxa share epithets or another
+    // classification source reports a different name for that same record.
+    const identityColumn = id && source ? source.primary_column : taxon.query_column;
+    const identityValue = id ?? taxon.name;
     let current = true;
     const controller = new AbortController();
     // Do not reuse metadata or projections from the table that was active
     // before this page was opened; page fields are dataset-versioned.
     void api.get<MetadataResponse>("/metadata", { signal: controller.signal, params: { entity_page: Date.now() } }).then(async ({ data }) => {
-      const joined = await fetchEntityPageDetails(data, "species", taxon.query_column!, name, controller.signal, async (params, signal) => (await postSearch<SearchResponse>(params.q, { params: { ...params, q: undefined, entity_page: data.timestamp }, signal })).data);
+      const joined = await fetchEntityPageDetails(data, "species", identityColumn, identityValue, controller.signal, async (params, signal) => (await postSearch<SearchResponse>(params.q, { params: { ...params, q: undefined, entity_page: data.timestamp }, signal })).data);
       if (joined || controller.signal.aborted) return joined;
       if (source) return sourceEntityPageDetails(source, "species");
-      const record = await api.get<SourceEntityRecord>("/catalog/species/record", { params: { column: taxon.query_column, value: name }, signal: controller.signal });
+      const record = await api.get<SourceEntityRecord>("/catalog/species/record", { params: { column: identityColumn, value: identityValue }, signal: controller.signal });
       return sourceEntityPageDetails(record.data, "species");
     }).then(value => { if (current) setDetails(value); }).catch(() => { if (current) setDetails(null); });
     return () => { current = false; controller.abort(); };
-  }, [rank, name, taxon?.query_column, source]);
+  }, [rank, id, taxon?.name, taxon?.query_column, source]);
 
   if (!valid || missing) return <><FullNavigation /><main style={{ padding: 24, maxWidth: 800, margin: "0 auto" }}><p className="empty-state">Taxon page not found.</p></main></>;
   if (loadingTaxon || state.loading || (id && !sourceLoaded)) return <><FullNavigation /><main style={{ padding: 24, maxWidth: 800, margin: "0 auto" }}>Loading…</main></>;

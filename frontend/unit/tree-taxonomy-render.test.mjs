@@ -18,10 +18,10 @@ const { PublicConfigContext } = await server.ssrLoadModule("/src/shared/publicCo
 
 test("public tree rank controls follow numeric hierarchy and selected taxonomy", () => {
   const response = { data: [], metadata: [
-    { column: "species", name: "Species", type: "search table_specie clas[0]" },
-    { column: "genus", name: "Genus", type: "table_specie clas[1]" },
-    { column: "family", name: "Family", type: "clas[7]" },
-    { column: "accepted_genus", name: "Accepted genus", type: "search clas[1][accepted]" },
+    { column: "species", name: "Species", data_type: "text", domain: "species", classification: { level: 0 } },
+    { column: "genus", name: "Genus", data_type: "text", domain: "species", classification: { level: 1 } },
+    { column: "family", name: "Family", data_type: "text", domain: "species", classification: { level: 7 } },
+    { column: "accepted_genus", name: "Accepted genus", data_type: "text", domain: "species", classification: { level: 1, tag: "accepted" } },
   ] };
   const before = structuredClone(response);
   const html = renderToStaticMarkup(createElement(MemoryRouter, {
@@ -38,8 +38,8 @@ test("public tree rank controls follow numeric hierarchy and selected taxonomy",
 
 test("tree taxonomy tooltip uses deployed public config", () => {
   const response = { data: [], metadata: [
-    { column: "species", name: "Species", type: "search table_specie clas[0]" },
-    { column: "genus", name: "Genus", type: "table_specie clas[1]" },
+    { column: "species", name: "Species", data_type: "text", domain: "species", classification: { level: 0 } },
+    { column: "genus", name: "Genus", data_type: "text", domain: "species", classification: { level: 1 } },
   ] };
   const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/tree"] },
     createElement(PublicConfigContext.Provider, { value: { taxonomy_info: "Configured taxonomy documentation" } },
@@ -50,10 +50,10 @@ test("tree taxonomy tooltip uses deployed public config", () => {
 
 test("tree merges whitespace-only unnamed parent ranks without merging named taxa", () => {
   const response = { metadata: [
-    { column: "family", name: "Family", type: "clas[3]" },
-    { column: "superclade", name: "Superclade", type: "clas[2]" },
-    { column: "tribe", name: "Tribe", type: "clas[1]" },
-    { column: "genus", name: "Genus", type: "clas[0]" },
+    { column: "family", name: "Family", data_type: "text", domain: "species", classification: { level: 3 } },
+    { column: "superclade", name: "Superclade", data_type: "text", domain: "species", classification: { level: 2 } },
+    { column: "tribe", name: "Tribe", data_type: "text", domain: "species", classification: { level: 1 } },
+    { column: "genus", name: "Genus", data_type: "text", domain: "species", classification: { level: 0 } },
   ], data: [
     { family: "Apiaceae", superclade: " ", tribe: "Ferulinae", genus: "Ferula" },
     { family: "Apiaceae", superclade: "NoValue", tribe: "Ferulinae", genus: "Johrenia" },

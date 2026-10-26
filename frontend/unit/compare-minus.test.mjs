@@ -19,15 +19,15 @@ const metadata = [
   {
     column: "chemical_id",
     name: "Chemical ID",
-    type: "table_chemical keycolumn",
+    data_type: "text", domain: "chemical", primary_key: true,
   },
   {
     column: "classification_id",
     name: "Species ID",
-    type: "table_specie keycolumn",
+    data_type: "text", domain: "species", primary_key: true,
   },
-  { column: "referenceid", name: "Reference", type: "table_0 ref[]" },
-  { column: "position", name: "Position", type: "table_0" },
+  { column: "referenceid", name: "Reference", data_type: "set", reference: true },
+  { column: "position", name: "Position", data_type: "text" },
 ];
 
 test("minus responses remove matching scientific rows from plus responses", () => {

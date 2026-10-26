@@ -1,4 +1,4 @@
-import { hasMetadataTypeToken, isChemicalNameList } from "../shared/metadataType";
+import { isChemicalNameList } from "../shared/runtimeMetadata";
 
 export const COMPLETION_LIMIT = 12;
 const columnOperators = (column?: QueryColumn) => column?.set ? ["CONTAINS"] : column?.nameList ? ["CONTAINS", ...textOperators] : textOperators;
@@ -15,11 +15,11 @@ export function queryColumns(metadata: unknown): QueryColumn[] {
   const seen = new Set<string>();
   return metadata.flatMap((m) => {
     if (!m || typeof m.column !== "string" || !/^[A-Za-z][A-Za-z0-9_]*$/.test(m.column) ||
-      typeof m.type !== "string" || seen.has(m.column)) return [];
+      !["text", "set"].includes(m.data_type) || seen.has(m.column)) return [];
     seen.add(m.column);
     return [{ column: m.column, name: typeof m.show_name === "string" && m.show_name ? m.show_name : typeof m.name === "string" ? m.name : m.column,
-      set: hasMetadataTypeToken(m.type, "set"), nameList: isChemicalNameList(m.column, m.type),
-      smiles: hasMetadataTypeToken(m.type, "SMILES") }];
+      set: m.data_type === "set", nameList: isChemicalNameList(m),
+      smiles: m.smiles === true }];
   });
 }
 

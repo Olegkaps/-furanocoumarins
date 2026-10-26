@@ -149,7 +149,7 @@ func (s *Store) ChemicalStereoisomers(ctx context.Context, id string) (*Stereois
 	}
 	definitions := presentationColumns(document, "structures")
 	for i := range catalog.columns {
-		applyColumnPresentation(&catalog.columns[i], definitions, i+1)
+		applyColumnPresentation(&catalog.columns[i], definitions)
 	}
 	physical, err := pgTable(catalog.physical)
 	if err != nil {

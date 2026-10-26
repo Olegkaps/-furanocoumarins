@@ -3,6 +3,7 @@
 package cassandra
 
 import (
+	"admin/internal/pkg/metadata"
 	"context"
 	"encoding/json"
 	"os"
@@ -54,9 +55,9 @@ func TestChemicalStereoisomersPinnedMetadataCountsOriginalIDsAndUnjoinedFamily(t
 	}))
 	require.NoError(t, store.pgCreateAndBatchInsert(table.TableSpecies, []string{"species_id TEXT", "species_name TEXT"}, []string{"species_id"}, [][]any{{"s1", "Angelica"}}))
 	require.NoError(t, store.pgCreateAndBatchInsert(physical, []string{"chemical_id TEXT", "family_id TEXT", "name TEXT"}, []string{"chemical_id"}, [][]any{{"c0", "c0", "canonical"}, {"c1", "c0", "isomer"}, {"c2", "c0", "unjoined"}, {"c3", "c3", "other"}}))
-	columns, err := json.Marshal([][]string{{"structures", "chemical_id", "primary", "", "ID"}, {"structures", "family_id", "text", "", "Family"}, {"structures", "name", "text", "", "Name"}})
+	columns, err := json.Marshal([]metadata.Column{{Name: "chemical_id", DataType: "text", PrimaryKey: true, Label: "ID"}, {Name: "family_id", DataType: "text", Label: "Family"}, {Name: "name", DataType: "text", Label: "Name"}})
 	require.NoError(t, err)
-	speciesColumns, err := json.Marshal([][]string{{"classification", "species_id", "primary", "", "ID"}, {"classification", "species_name", "text", "", "Species"}})
+	speciesColumns, err := json.Marshal([]metadata.Column{{Name: "species_id", DataType: "text", PrimaryKey: true, Label: "ID"}, {Name: "species_name", DataType: "text", Label: "Species"}})
 	require.NoError(t, err)
 	require.NoError(t, store.pgCreateAndBatchInsert(catalog, []string{"virtual_name TEXT", "physical_table TEXT", "entity_kind TEXT", "primary_column TEXT", "columns_json TEXT", "name_order TEXT"}, []string{"virtual_name"}, [][]any{{"structures", physical, "chemicals", "chemical_id", string(columns), ""}, {"classification", table.TableSpecies, "species", "species_id", string(speciesColumns), ""}}))
 	importer := &postgresImporter{store: store}

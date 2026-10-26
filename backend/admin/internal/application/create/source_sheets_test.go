@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	appcreate "admin/internal/application/create"
 	"admin/internal/infrastructure/logging"
 	"admin/internal/infrastructure/persistence/cassandra"
+	"admin/internal/pkg/metadata"
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
 )
@@ -90,7 +90,7 @@ func TestImportMaterializesOriginalClassificationFallbacksBeforePersistence(t *t
 	require.NoError(t, f.SetSheetRow("species", "A3", &[]any{"sp-unused", "accepted row", "monnieri", "Cnidium", "officinale", "Ligusticum"}))
 
 	imp := &sourceCapture{}
-	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "classification-defaults", logging.Nop{})
+	_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "classification-defaults", logging.Nop{})
 	require.NoError(t, err)
 
 	species := imp.batches[imp.table.TableSpecies]
@@ -133,7 +133,7 @@ func TestImportKeylessObservationsPreserveDuplicateRowsAndSourceIdentity(t *test
 	require.NoError(t, f.SetSheetRow("observations2", "A2", &[]any{"obs-1", "chem-1", "sp-1"}))
 	require.NoError(t, f.SetSheetRow("meta", "A15", &[]any{"__LIST__", "observations2", "main", "", ""}))
 	imp := &sourceCapture{}
-	_, err = appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "keyless", logging.Nop{})
+	_, err = importFixtureTable(&mockStore{imp: imp}, f, "meta", "keyless", logging.Nop{})
 	require.NoError(t, err)
 	source := imp.batches[cassandra.SourceTableName(imp.table.TableData, "main")]
 	require.Equal(t, []string{"source_row_key_"}, source.keys)
@@ -149,7 +149,7 @@ func TestImportKeylessObservationsPreserveDuplicateRowsAndSourceIdentity(t *test
 	for _, row := range imp.batches[cassandra.SourceCatalogName(imp.table.TableData)].rows {
 		if row[0] == "main" {
 			require.Equal(t, "source_row_key_", row[3])
-			var original [][]string
+			var original []metadata.Column
 			require.NoError(t, json.Unmarshal([]byte(row[5].(string)), &original))
 			require.Len(t, original, 3)
 		}
@@ -160,7 +160,7 @@ func TestImportPreservesUnjoinedSourceSheetsAndOriginalMetadata(t *testing.T) {
 	f := sourceWorkbook(t)
 	defer f.Close()
 	imp := &sourceCapture{}
-	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "sources", logging.Nop{})
+	_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "sources", logging.Nop{})
 	require.NoError(t, err)
 	catalog := imp.batches[cassandra.SourceCatalogName(imp.table.TableData)]
 	require.Len(t, catalog.rows, 4)
@@ -172,12 +172,12 @@ func TestImportPreservesUnjoinedSourceSheetsAndOriginalMetadata(t *testing.T) {
 			require.Equal(t, imp.table.TableSpecies, physical)
 		}
 		require.NoError(t, cassandra.ValidateSourceTable(imp.table.TableData, imp.table.TableSpecies, name, physical))
-		var original [][]string
+		var original []metadata.Column
 		require.NoError(t, json.Unmarshal([]byte(row[5].(string)), &original))
 		require.NotEmpty(t, original)
-		originalTypes := map[string]string{}
+		originalTypes := map[string]metadata.Column{}
 		for _, declaration := range original {
-			originalTypes[declaration[1]] = declaration[2]
+			originalTypes[declaration.Name] = declaration
 		}
 		columnIndex := func(column string) int {
 			for index, def := range imp.batches[physical].columns {
@@ -192,13 +192,14 @@ func TestImportPreservesUnjoinedSourceSheetsAndOriginalMetadata(t *testing.T) {
 		case "structures":
 			require.Equal(t, "chemicals", row[2])
 			require.Len(t, imp.batches[physical].rows, 2)
-			require.Equal(t, "set[<>] search", originalTypes["aliases"])
+			require.Equal(t, "set", originalTypes["aliases"].DataType)
+			require.True(t, originalTypes["aliases"].Search.Apply)
 			require.Equal(t, map[string]struct{}{"Unreferenced": {}}, imp.batches[physical].rows[1][columnIndex("aliases")])
 		case "main":
 			for column, value := range map[string]string{"observation_id": "obs-1", "chemical_id": "chem-1", "species_id": "sp-1"} {
 				require.Equal(t, value, imp.batches[physical].rows[0][columnIndex(column)])
 			}
-			require.Equal(t, "external[structures]", originalTypes["chemical_id"])
+			require.Equal(t, "structures", originalTypes["chemical_id"].ExternalSheet)
 		case "classification":
 			require.Len(t, imp.batches[physical].rows, 2)
 		case "publications":
@@ -222,7 +223,7 @@ func TestSourcePersistenceFailureNeverPublishesReady(t *testing.T) {
 	for _, failure := range []int{4, 5, 6, 7} {
 		f := sourceWorkbook(t)
 		imp := &sourceCapture{mockImporter: mockImporter{batchErr: assertSourceError{}, batchErrOn: failure}}
-		_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "broken-sources", logging.Nop{})
+		_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "broken-sources", logging.Nop{})
 		require.NoError(t, f.Close())
 		require.Error(t, err)
 		require.Zero(t, imp.setOkCalls)
@@ -241,7 +242,7 @@ func TestCatalogIndexFailureNeverPublishesReady(t *testing.T) {
 	f := sourceWorkbook(t)
 	defer f.Close()
 	imp := &failedCatalogIndexer{}
-	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "broken-index", logging.Nop{})
+	_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "broken-index", logging.Nop{})
 	require.ErrorContains(t, err, "source write failed")
 	require.Zero(t, imp.setOkCalls)
 }
@@ -251,8 +252,8 @@ func TestSourcePrimarySetRejectedBeforeReservation(t *testing.T) {
 	defer f.Close()
 	require.NoError(t, f.SetCellValue("meta", "C13", "primary set"))
 	imp := &sourceCapture{}
-	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "invalid-primary", logging.Nop{})
-	require.ErrorContains(t, err, "must be scalar")
+	_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "invalid-primary", logging.Nop{})
+	require.ErrorContains(t, err, "must be text")
 	require.Zero(t, imp.insertCalls)
 }
 
@@ -262,7 +263,7 @@ func TestIndependentSourceMetadataMayReuseColumnNames(t *testing.T) {
 	require.NoError(t, f.SetCellValue("meta", "B14", "aliases"))
 	require.NoError(t, f.SetCellValue("papers", "B1", "aliases"))
 	imp := &sourceCapture{}
-	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "independent-column", logging.Nop{})
+	_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "independent-column", logging.Nop{})
 	require.NoError(t, err)
 }
 
@@ -272,7 +273,7 @@ func TestEmptyOptionalSourceAndEmptySetPreserved(t *testing.T) {
 	require.NoError(t, f.RemoveRow("papers", 2))
 	require.NoError(t, f.SetCellValue("chemicals", "B3", ""))
 	imp := &sourceCapture{}
-	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "empty-sources", logging.Nop{})
+	_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "empty-sources", logging.Nop{})
 	require.NoError(t, err)
 	publication := imp.batches[cassandra.SourceTableName(imp.table.TableData, "publications")]
 	require.Empty(t, publication.rows)

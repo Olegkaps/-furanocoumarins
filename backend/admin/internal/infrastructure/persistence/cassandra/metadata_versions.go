@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"admin/internal/migration/metadatastorage"
 	"admin/internal/pkg/metadata"
 	"github.com/lib/pq"
 )
@@ -70,7 +71,7 @@ func (s *Store) SaveMetadata(ctx context.Context, base int64, document metadata.
 	if err := document.Validate(); err != nil {
 		return MetadataVersion{}, err
 	}
-	raw, err := json.Marshal(document)
+	raw, err := json.Marshal(document.NormalizePresentation())
 	if err != nil {
 		return MetadataVersion{}, err
 	}
@@ -92,7 +93,7 @@ func (s *Store) SaveMetadata(ctx context.Context, base int64, document metadata.
 	if latest != base {
 		return MetadataVersion{}, ErrMetadataConflict
 	}
-	v, err := scanMetadata(tx.QueryRowContext(ctx, `INSERT INTO chemdb.metadata_versions(document,created_by,provenance,published) VALUES($1,$2,'admin',true) RETURNING version,document,created_at,created_by,provenance,published`, string(raw), actor))
+	v, err := scanMetadata(tx.QueryRowContext(ctx, `INSERT INTO chemdb.metadata_versions(document,created_by,provenance,published,metadata_storage_version) VALUES($1,$2,'admin',true,1) RETURNING version,document,created_at,created_by,provenance,published`, string(raw), actor))
 	if err != nil {
 		return v, err
 	}
@@ -150,7 +151,7 @@ func (s *Store) BackfillMetadata(ctx context.Context) error {
 			return e
 		}
 		var version int64
-		if e = tx.QueryRowContext(ctx, `INSERT INTO chemdb.metadata_versions(document,created_by,provenance,published) VALUES($1,'migration',$2,false) RETURNING version`, string(raw), provenance).Scan(&version); e != nil {
+		if e = tx.QueryRowContext(ctx, `INSERT INTO chemdb.metadata_versions(document,created_by,provenance,published,metadata_storage_version) VALUES($1,'migration',$2,false,1) RETURNING version`, string(raw), provenance).Scan(&version); e != nil {
 			return e
 		}
 		if _, e = tx.ExecContext(ctx, `UPDATE chemdb.tables SET metadata_version=$1 WHERE created_at=$2 AND metadata_version IS NULL`, version, t.timestamp); e != nil {
@@ -172,6 +173,9 @@ func (s *Store) BackfillMetadata(ctx context.Context) error {
 				return err
 			}
 		}
+	}
+	if err := migrateMetadataStorage(ctx, tx); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -205,20 +209,16 @@ func recoverMetadata(ctx context.Context, tx *sql.Tx, meta, data string) (metada
 				provenance = "source_catalog; physical sheet ordering unavailable (sorted)"
 			}
 			var legacy [][]string
-			if e = json.Unmarshal([]byte(raw), &legacy); e != nil {
-				return d, "", errors.Join(e, rows.Close())
-			}
+			_ = json.Unmarshal([]byte(raw), &legacy)
 			originalRows = append(originalRows, legacy...)
 			for _, source := range s.SourceSheets {
 				originalRows = append(originalRows, []string{"__LIST__", source, s.Name, "", ""})
 			}
-			for _, row := range legacy {
-				c, parseErr := metadata.ColumnFromLegacy(row)
-				if parseErr != nil {
-					conversionError = parseErr
-					continue
-				}
-				s.Columns = append(s.Columns, c)
+			columns, parseErr := metadatastorage.Columns([]byte(raw))
+			if parseErr != nil {
+				conversionError = parseErr
+			} else {
+				s.Columns = columns
 			}
 			d.Sheets = append(d.Sheets, s)
 		}

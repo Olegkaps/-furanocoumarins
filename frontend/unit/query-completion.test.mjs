@@ -17,11 +17,11 @@ const { queryColumns, queryContext, querySuggestions, applyQuerySuggestion, quer
 const { QueryInput } = await server.ssrLoadModule("/src/SearchApp/QueryInput.tsx");
 const { insertDelimiter, registerAutoQuotePair, removePairedDelimiter, reconcileDelimiterPairs, replaceSuggestionWithDelimiter, typeAutoClosingQuote } = await server.ssrLoadModule("/src/SearchApp/queryDelimiters.ts");
 const columns = queryColumns([
-  { column: "names", name: "Trivial name(s)", type: "search table_2 chemical" },
-  { column: "familia", name: "Family", type: "clas[7] specie" },
-  { column: "subfamily", type: "clas[6] specie" },
-  { column: "type_structure", type: "search invisible set[ang lin non] chemical" },
-  { column: "aliases", type: "set chemical" },
+  { column: "names", name: "Trivial name(s)", data_type: "text", domain: "chemical" },
+  { column: "familia", name: "Family", data_type: "text", domain: "species", classification: { level: 7 } },
+  { column: "subfamily", data_type: "text", domain: "species", classification: { level: 6 } },
+  { column: "type_structure", data_type: "set", domain: "chemical", hidden: true, search: { apply: true, order: 1 } },
+  { column: "aliases", data_type: "set", domain: "chemical" },
 ]);
 const context = (value, caret = value.length) => queryContext(value, caret, columns);
 const labels = (value, values = []) => querySuggestions(context(value), columns, values).map(s => s.label);
@@ -29,7 +29,7 @@ const labels = (value, values = []) => querySuggestions(context(value), columns,
 test("all registered identifiers are offered, irrespective of guided search and visibility flags", () => {
   assert.deepEqual(labels(""), ["(", "names", "familia", "subfamily", "type_structure", "aliases"]);
   assert.deepEqual(labels("fam"), ["familia"]);
-  assert.deepEqual(queryColumns([null, {}, { column: "bad;name", type: "search" }, { column: "_private", type: "search" }]), []);
+  assert.deepEqual(queryColumns([null, {}, { column: "bad;name", data_type: "text" }, { column: "_private", data_type: "text" }]), []);
   assert.deepEqual(queryColumns(null), []);
 });
 
@@ -281,7 +281,7 @@ test("shared input renders a labelled combobox while preserving parent attribute
 });
 
 test("SMILES supports substructure predicates with named options and preserves following conditions", () => {
-  const cols = queryColumns([{column:"smiles", name:"Structure", type:"chemical SMILES"}]);
+  const cols = queryColumns([{column:"smiles", name:"Structure", data_type: "text", domain: "chemical", smiles: true}]);
   assert.ok(querySuggestions(queryContext("smiles ", 7, cols), cols).some(s => s.label === "SUBSTRUCTURE"));
   const query = "smiles SUBSTRUCTURE[bond_multiplicity=false,hetero_atoms=true,stereochemistry=false] 'C1CCCCC1' AND smiles = 'CC'";
   const caret = query.indexOf("C1CCC") + 4;
@@ -295,7 +295,7 @@ test("SMILES supports substructure predicates with named options and preserves f
 });
 
 test("a fresh structure clause does not inherit the previous operator", () => {
-  const cols = queryColumns([{column:"smiles", type:"SMILES chemical"}]);
+  const cols = queryColumns([{column:"smiles", data_type: "text", domain: "chemical", smiles: true}]);
   const query = "smiles = 'CC' AND smiles ";
   const ctx = queryContext(query, query.length, cols);
   assert.equal(ctx.kind, "operator");
@@ -313,7 +313,7 @@ test("all structure modes serialize compactly and read legacy URLs", () => {
   assert.equal(structureOperator(parseStructureOptions()), "SUBSTRUCTURE");
 });
 test("parameter completion enters brackets and preserves literal and following clauses", () => {
-  const cols = queryColumns([{column:"smiles", type:"SMILES chemical"}]);
+  const cols = queryColumns([{column:"smiles", data_type: "text", domain: "chemical", smiles: true}]);
   const query = "smiles SUB 'CC' AND smiles = 'N'";
   const ctx = queryContext(query, query.indexOf("SUB") + 3, cols);
   const choice = querySuggestions(ctx, cols).find(s => s.insert === "SUBSTRUCTURE[]");
@@ -326,7 +326,7 @@ test("parameter completion enters brackets and preserves literal and following c
   assert.equal(selected.value, "smiles SUBSTRUCTURE[hetero] 'CC' AND smiles = 'N'");
 });
 test("parameter edits replace only the current fragment, omit used flags, and close unfinished brackets", () => {
-  const cols = queryColumns([{column:"smiles", type:"SMILES chemical"}]);
+  const cols = queryColumns([{column:"smiles", data_type: "text", domain: "chemical", smiles: true}]);
   for (const query of ["smiles SUBSTRUCTURE[bonds,he,stereo] 'CC'", "smiles SUBSTRUCTURE[bonds,he"]) {
     const ctx = queryContext(query, query.indexOf(",he") + 3, cols);
     const suggestions = querySuggestions(ctx, cols);
@@ -340,7 +340,7 @@ test("parameter edits replace only the current fragment, omit used flags, and cl
 });
 
 test("unfinished parameters never consume brackets from SMILES or subsequent operators", () => {
-  const cols = queryColumns([{column:"smiles", type:"SMILES chemical"}]);
+  const cols = queryColumns([{column:"smiles", data_type: "text", domain: "chemical", smiles: true}]);
   for (const after of [" 'C[N+]' AND smiles = 'N'", " 'CC' AND smiles SUBSTRUCTURE[bonds] 'C'"]) {
     const query = "smiles SUBSTRUCTURE[he" + after;
     const ctx = queryContext(query, query.indexOf("[he") + 3, cols);
@@ -367,16 +367,14 @@ test("chemical alias completion uses membership while manual equality stays vali
 });
 
 
-test("set suggestions use database members, never legacy metadata choices", () => {
-  for (const type of ["set chemical", "set[obsolete stale] chemical"]) {
-    const cols = queryColumns([{ column: "radicals", type }]);
-    const query = "radicals CONTAINS 'O";
-    const ctx = queryContext(query, query.length, cols);
-    assert.equal(ctx.column.set, true);
-    assert.deepEqual(querySuggestions(ctx, cols), []);
-    assert.deepEqual(querySuggestions(ctx, cols, ["O'Brien, methyl", "other member"]).map(s => s.label), ["O'Brien, methyl", "other member"]);
-    const [choice] = querySuggestions(ctx, cols, ["O'Brien, methyl"]);
-    assert.equal(applyQuerySuggestion(query, ctx, choice).value, "radicals CONTAINS 'O''Brien, methyl' ");
-    assert.deepEqual(querySuggestions(ctx, cols, null), []);
-  }
+test("set suggestions use database members without metadata enumeration", () => {
+  const cols = queryColumns([{ column: "radicals", data_type: "set", domain: "chemical" }]);
+  const query = "radicals CONTAINS 'O";
+  const ctx = queryContext(query, query.length, cols);
+  assert.equal(ctx.column.set, true);
+  assert.deepEqual(querySuggestions(ctx, cols), []);
+  assert.deepEqual(querySuggestions(ctx, cols, ["O'Brien, methyl", "other member"]).map(s => s.label), ["O'Brien, methyl", "other member"]);
+  const [choice] = querySuggestions(ctx, cols, ["O'Brien, methyl"]);
+  assert.equal(applyQuerySuggestion(query, ctx, choice).value, "radicals CONTAINS 'O''Brien, methyl' ");
+  assert.deepEqual(querySuggestions(ctx, cols, null), []);
 });

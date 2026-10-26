@@ -8,6 +8,7 @@ import (
 	"github.com/xuri/excelize/v2"
 
 	appcreate "admin/internal/application/create"
+	"admin/internal/pkg/metadata"
 )
 
 func TestNewVirtualSheetPositive(t *testing.T) {
@@ -21,14 +22,21 @@ func TestVirtualSheetDefaultChainsAreDeterministicAndRejectCycles(t *testing.T) 
 	for range 30 {
 		s := appcreate.NewVirtualSheet()
 		s.ColumnNames = []string{"first", "second", "third"}
-		s.ColumnTypes = []string{"default[second]", "default[third]", ""}
+		s.Definitions = []metadata.Column{
+			{Name: "first", DataType: "text", DefaultColumn: "second"},
+			{Name: "second", DataType: "text", DefaultColumn: "third"},
+			{Name: "third", DataType: "text"},
+		}
 		s.Rows = map[string][]any{"row": {"", "", "value"}}
 		require.NoError(t, s.Postprocess())
 		require.Equal(t, []any{"value", "value", "value"}, s.Rows["row"])
 	}
 	s := appcreate.NewVirtualSheet()
 	s.ColumnNames = []string{"first", "second"}
-	s.ColumnTypes = []string{"default[second]", "default[first]"}
+	s.Definitions = []metadata.Column{
+		{Name: "first", DataType: "text", DefaultColumn: "second"},
+		{Name: "second", DataType: "text", DefaultColumn: "first"},
+	}
 	s.Rows = map[string][]any{"row": {"", ""}}
 	require.ErrorContains(t, s.Postprocess(), "cyclic default")
 }
@@ -36,7 +44,10 @@ func TestVirtualSheetDefaultChainsAreDeterministicAndRejectCycles(t *testing.T) 
 func TestVirtualSheetPostprocessPositive(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"name", "tags"}
-	sheet.ColumnTypes = []string{"text", "set"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "name", DataType: "text"},
+		{Name: "tags", DataType: "set"},
+	}
 	sheet.KeyColumn = "name"
 	sheet.Rows = map[string][]any{
 		"k1": {"alice", "a b"},
@@ -52,10 +63,14 @@ func TestVirtualSheetPostprocessPositive(t *testing.T) {
 	assert.Contains(t, tags, "b")
 }
 
-func TestVirtualSheetPostprocessUsesExactSetToken(t *testing.T) {
+func TestVirtualSheetPostprocessUsesExplicitSetDataType(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"id", "offset", "sunset_id"}
-	sheet.ColumnTypes = []string{"primary", "offset", "external[sunset]"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "id", DataType: "text", PrimaryKey: true},
+		{Name: "offset", DataType: "text"},
+		{Name: "sunset_id", DataType: "text", ExternalSheet: "sunset"},
+	}
 	sheet.KeyColumn = "id"
 	sheet.Rows = map[string][]any{
 		"1": {"1", "keep spaces", "sunset-1"},
@@ -63,19 +78,19 @@ func TestVirtualSheetPostprocessUsesExactSetToken(t *testing.T) {
 
 	require.NoError(t, sheet.Postprocess())
 	assert.Equal(t, []string{"id TEXT", "offset TEXT", "sunset_id TEXT"}, sheet.ColumnCassTypes)
-	assert.Equal(t, "keep spaces", sheet.Rows["1"][1], "offset must not be parsed as a set token")
-	assert.Equal(t, "sunset-1", sheet.Rows["1"][2], "the external modifier argument must not be parsed as a set token")
+	assert.Equal(t, "keep spaces", sheet.Rows["1"][1], "text content stays scalar")
+	assert.Equal(t, "sunset-1", sheet.Rows["1"][2], "external keys stay scalar")
 	assert.Equal(t, []string{"", "", "sunset"}, sheet.ArrangeOfExternals)
 }
 
 func TestVirtualSheetPostprocessSupportsStructuredScientificModifiers(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"id", "family", "source_link", "aliases"}
-	sheet.ColumnTypes = []string{
-		"primary",
-		"clas[01][gbif] table_specie",
-		"link[/articles/%s] table_",
-		"set[Bergapten Psoralen] search chemical",
+	sheet.Definitions = []metadata.Column{
+		{Name: "id", DataType: "text", PrimaryKey: true},
+		{Name: "family", DataType: "text", Classification: &metadata.Classification{Level: 1, Tag: "gbif"}},
+		{Name: "source_link", DataType: "text", LinkTemplate: "/articles/%s"},
+		{Name: "aliases", DataType: "set", Domain: "chemical", Search: metadata.Presentation{Apply: true}},
 	}
 	sheet.KeyColumn = "id"
 	sheet.Rows = map[string][]any{
@@ -89,24 +104,13 @@ func TestVirtualSheetPostprocessSupportsStructuredScientificModifiers(t *testing
 	assert.Equal(t, map[string]struct{}{"Bergapten": {}, "Psoralen": {}}, aliases)
 }
 
-func TestVirtualSheetPostprocessAllowsEncodedPlaceholderWithinLinkPath(t *testing.T) {
-	sheet := appcreate.NewVirtualSheet()
-	sheet.ColumnNames = []string{"id", "powoid_original"}
-	sheet.ColumnTypes = []string{
-		"primary",
-		"default[id] link[https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:%s]",
-	}
-	sheet.KeyColumn = "id"
-	sheet.Rows = map[string][]any{"123": {"123", "123"}}
-
-	require.NoError(t, sheet.Postprocess())
-	assert.Equal(t, []string{"id TEXT", "powoid_original TEXT"}, sheet.ColumnCassTypes)
-}
-
 func TestVirtualSheetPostprocessNegativeMissingExternal(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"name", "ref"}
-	sheet.ColumnTypes = []string{"primary", "external[other]"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "name", DataType: "text", PrimaryKey: true},
+		{Name: "ref", DataType: "text", ExternalSheet: "other"},
+	}
 	sheet.KeyColumn = "name"
 	sheet.Rows = map[string][]any{
 		"k1": {"alice", ""},
@@ -120,7 +124,10 @@ func TestVirtualSheetPostprocessNegativeMissingExternal(t *testing.T) {
 func TestVirtualSheetPostprocessNegativeBadDefaultColumn(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"name", "alias"}
-	sheet.ColumnTypes = []string{"text", "default[missing]"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "name", DataType: "text"},
+		{Name: "alias", DataType: "text", DefaultColumn: "missing"},
+	}
 	sheet.KeyColumn = "name"
 	sheet.Rows = map[string][]any{
 		"k1": {"alice", ""},
@@ -149,7 +156,9 @@ func TestVirtualSheetReadFilePositive(t *testing.T) {
 func TestVirtualSheetPostprocessIdempotentPositive(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"name"}
-	sheet.ColumnTypes = []string{"text"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "name", DataType: "text"},
+	}
 	sheet.KeyColumn = "name"
 	sheet.Rows = map[string][]any{"k1": {"alice"}}
 
@@ -160,7 +169,10 @@ func TestVirtualSheetPostprocessIdempotentPositive(t *testing.T) {
 func TestVirtualSheetPostprocessDefaultColumnPositive(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"name", "alias"}
-	sheet.ColumnTypes = []string{"text", "default[name]"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "name", DataType: "text"},
+		{Name: "alias", DataType: "text", DefaultColumn: "name"},
+	}
 	sheet.KeyColumn = "name"
 	sheet.Rows = map[string][]any{
 		"k1": {"alice", ""},
@@ -174,7 +186,13 @@ func TestVirtualSheetPostprocessDefaultColumnPositive(t *testing.T) {
 func TestVirtualSheetPostprocessDefaultsAlternateClassificationToOriginalRank(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"species_original", "genus_original", "species_accepted", "genus_accepted", "family_accepted"}
-	sheet.ColumnTypes = []string{"clas[0]", "clas[01][original]", "clas[0][powo]", "clas[1][powo]", "clas[4][powo]"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "species_original", DataType: "text", Classification: &metadata.Classification{Level: 0}},
+		{Name: "genus_original", DataType: "text", Classification: &metadata.Classification{Level: 1, Tag: "original"}},
+		{Name: "species_accepted", DataType: "text", Classification: &metadata.Classification{Level: 0, Tag: "powo"}},
+		{Name: "genus_accepted", DataType: "text", Classification: &metadata.Classification{Level: 1, Tag: "powo"}},
+		{Name: "family_accepted", DataType: "text", Classification: &metadata.Classification{Level: 4, Tag: "powo"}},
+	}
 	sheet.Rows = map[string][]any{
 		"defaulted": {"monnieri", "Cnidium", "\t", "  ", ""},
 		"explicit":  {"monnieri", "Cnidium", "officinale", "Ligusticum", "Apiaceae"},
@@ -188,7 +206,11 @@ func TestVirtualSheetPostprocessDefaultsAlternateClassificationToOriginalRank(t 
 func TestVirtualSheetPostprocessDoesNotGuessAmbiguousOriginalClassification(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"species_original", "species_default", "species_accepted"}
-	sheet.ColumnTypes = []string{"clas[0]", "clas[0][default]", "clas[0][powo]"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "species_original", DataType: "text", Classification: &metadata.Classification{Level: 0}},
+		{Name: "species_default", DataType: "text", Classification: &metadata.Classification{Level: 0, Tag: "default"}},
+		{Name: "species_accepted", DataType: "text", Classification: &metadata.Classification{Level: 0, Tag: "powo"}},
+	}
 	sheet.Rows = map[string][]any{"row": {"one", "two", ""}}
 
 	require.NoError(t, sheet.Postprocess())
@@ -198,7 +220,10 @@ func TestVirtualSheetPostprocessDoesNotGuessAmbiguousOriginalClassification(t *t
 func TestVirtualSheetPostprocessKeepsExplicitDefaultOnOriginalClassification(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"species_original", "species_accepted"}
-	sheet.ColumnTypes = []string{"default[species_accepted] clas[0]", "clas[0][powo]"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "species_original", DataType: "text", DefaultColumn: "species_accepted", Classification: &metadata.Classification{Level: 0}},
+		{Name: "species_accepted", DataType: "text", Classification: &metadata.Classification{Level: 0, Tag: "powo"}},
+	}
 	sheet.Rows = map[string][]any{"row": {"", "officinale"}}
 
 	require.NoError(t, sheet.Postprocess())
@@ -208,7 +233,11 @@ func TestVirtualSheetPostprocessKeepsExplicitDefaultOnOriginalClassification(t *
 func TestVirtualSheetPostprocessKeepsClassificationFallbackDefaultChain(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"canonical_species", "species_original", "species_accepted"}
-	sheet.ColumnTypes = []string{"", "default[canonical_species] clas[0]", "clas[0][powo]"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "canonical_species", DataType: "text"},
+		{Name: "species_original", DataType: "text", DefaultColumn: "canonical_species", Classification: &metadata.Classification{Level: 0}},
+		{Name: "species_accepted", DataType: "text", Classification: &metadata.Classification{Level: 0, Tag: "powo"}},
+	}
 	sheet.Rows = map[string][]any{"row": {"monnieri", "", ""}}
 
 	require.NoError(t, sheet.Postprocess())
@@ -218,7 +247,10 @@ func TestVirtualSheetPostprocessKeepsClassificationFallbackDefaultChain(t *testi
 func TestVirtualSheetPostprocessEmptyTextBecomesSpace(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"name", "note"}
-	sheet.ColumnTypes = []string{"text", "text"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "name", DataType: "text"},
+		{Name: "note", DataType: "text"},
+	}
 	sheet.KeyColumn = "name"
 	sheet.Rows = map[string][]any{
 		"k1": {"alice", ""},
@@ -232,7 +264,10 @@ func TestVirtualSheetPostprocessEmptyTextBecomesSpace(t *testing.T) {
 func TestVirtualSheetPostprocessExternalArrangePositive(t *testing.T) {
 	sheet := appcreate.NewVirtualSheet()
 	sheet.ColumnNames = []string{"id", "ref"}
-	sheet.ColumnTypes = []string{"primary", "external[classification]"}
+	sheet.Definitions = []metadata.Column{
+		{Name: "id", DataType: "text", PrimaryKey: true},
+		{Name: "ref", DataType: "text", ExternalSheet: "classification"},
+	}
 	sheet.KeyColumn = "id"
 	sheet.Rows = map[string][]any{
 		"1": {"1", "c1"},
@@ -243,84 +278,10 @@ func TestVirtualSheetPostprocessExternalArrangePositive(t *testing.T) {
 	assert.Equal(t, []string{"", "classification"}, sheet.ArrangeOfExternals)
 }
 
-func TestParseExternalSheetStrictForms(t *testing.T) {
-	for _, test := range []struct {
-		columnType string
-		want       string
-		present    bool
-		wantErr    bool
-	}{
-		{"text", "", false, false},
-		{"text external[classification] search", "classification", true, false},
-		{"external[ species data ]", "species data", true, false},
-		{"text external[external_sources]", "external_sources", true, false},
-		{"text default[external_id]", "", false, false},
-		{"external", "", false, true},
-		{"external[", "", false, true},
-		{"external[]", "", false, true},
-		{"external[ ]", "", false, true},
-		{"external[a", "", false, true},
-		{"external[a][b]", "", false, true},
-		{"external[a] external[b]", "", false, true},
-		{"notexternal[a]", "", false, true},
-	} {
-		t.Run(test.columnType, func(t *testing.T) {
-			got, present, err := appcreate.ParseExternalSheet(test.columnType)
-			if test.wantErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, test.want, got)
-			assert.Equal(t, test.present, present)
-		})
-	}
-}
-
-func TestVirtualSheetPostprocessStrictDefaultModifierForms(t *testing.T) {
-	for _, columnType := range []string{"default", "default[", "default[]", "default[id][x]", "default[id] default[id]", "notdefault[id]"} {
-		t.Run(columnType, func(t *testing.T) {
-			sheet := appcreate.NewVirtualSheet()
-			sheet.ColumnNames = []string{"id"}
-			sheet.ColumnTypes = []string{columnType}
-			sheet.KeyColumn = "id"
-			sheet.Rows = map[string][]any{"1": {"1"}}
-			require.Error(t, sheet.Postprocess())
-		})
-	}
-}
-
-func TestVirtualSheetPostprocessStrictScientificModifierForms(t *testing.T) {
-	for _, columnType := range []string{
-		"clas", "clas[", "clas[]", "clas[01][]", "clas[01][tag][extra]", "clas[01] clas[02]",
-		"link", "link[", "link[]", "link[url][extra]", "link[url] link[other]",
-		"link[javascript:%s]", "link[data:text/html,%s]", "link[http://example.test/%s]", "link[//example.test/%s]",
-		"link[%s]", "link[/%s]", "link[https://%s.example.test/path]", "link[https://user@example.test/%s]",
-		"link[https://example.test/no-placeholder]", "link[https://example.test/%s/%s]", "link[https://example.test/bad path/%s]",
-		"link[https://example.test/\n%s]", "link[https://example.test/%s\\evil]",
-		"link[https://example.test/?id=%s]", "link[https://example.test/path#%s]",
-		"link[/articles?id=%s]", "link[/articles#%s]",
-		"set[", "set[]", "set[a][b]", "set[a] set", "set set[a]", "set[a] set[b]",
-	} {
-		t.Run(columnType, func(t *testing.T) {
-			sheet := appcreate.NewVirtualSheet()
-			sheet.ColumnNames = []string{"id"}
-			sheet.ColumnTypes = []string{columnType}
-			sheet.KeyColumn = "id"
-			sheet.Rows = map[string][]any{"1": {"1"}}
-			require.NotPanics(t, func() {
-				require.Error(t, sheet.Postprocess())
-			})
-		})
-	}
-}
-
 func TestVirtualSheetPostprocessMalformedValuesReturnErrorsWithoutPanic(t *testing.T) {
 	for _, sheet := range []*appcreate.VirtualSheet{
-		{ColumnNames: []string{"id"}, ColumnTypes: []string{"external["}, KeyColumn: "id", Rows: map[string][]any{"1": {"1"}}},
-		{ColumnNames: []string{"id", "tags"}, ColumnTypes: []string{"primary", "set"}, KeyColumn: "id", Rows: map[string][]any{"1": {"1", 42}}},
-		{ColumnNames: []string{"id", "name"}, ColumnTypes: []string{"primary", "text"}, KeyColumn: "id", Rows: map[string][]any{"1": {"1"}}},
-		{ColumnNames: []string{"id"}, ColumnTypes: []string{"default["}, KeyColumn: "id", Rows: map[string][]any{"1": {"1"}}},
+		{ColumnNames: []string{"id", "tags"}, Definitions: []metadata.Column{{Name: "id", DataType: "text", PrimaryKey: true}, {Name: "tags", DataType: "set"}}, KeyColumn: "id", Rows: map[string][]any{"1": {"1", 42}}},
+		{ColumnNames: []string{"id", "name"}, Definitions: []metadata.Column{{Name: "id", DataType: "text", PrimaryKey: true}, {Name: "name", DataType: "text"}}, KeyColumn: "id", Rows: map[string][]any{"1": {"1"}}},
 	} {
 		require.NotPanics(t, func() {
 			require.Error(t, sheet.Postprocess())

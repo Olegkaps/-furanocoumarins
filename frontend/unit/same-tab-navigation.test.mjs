@@ -62,10 +62,10 @@ const { useCompareSeries } = await server.ssrLoadModule("/src/SearchApp/QueryCom
 const { setFixture } = await server.ssrLoadModule("virtual:navigation-comparison");
 
 const metadata = [
-  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "chemical", name: "Chemical", type: "table_chemical keycolumn", description: "" },
-  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "smiles", name: "SMILES", type: "SMILES chemical", description: "" },
-  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species", name: "Species", type: "table_specie keycolumn clas[0]", description: "" },
-  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "ref", name: "Reference", type: "table_0 ref[]", description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "chemical", name: "Chemical", data_type: "text", domain: "chemical", primary_key: true, description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "smiles", name: "SMILES", data_type: "text", domain: "chemical", smiles: true, description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "species", name: "Species", data_type: "text", domain: "species", primary_key: true, classification: { level: 0 }, description: "" },
+  { ...defaultMetadataViews(), show_in_results: { apply: true, order: 1 }, column: "ref", name: "Reference", data_type: "set", reference: true, description: "" },
 ];
 const row = (chemical, species) => ({ chemical, species, smiles: "CCO", ref: "paper-1" });
 const data = [row("one", "first"), row("two", "second")];

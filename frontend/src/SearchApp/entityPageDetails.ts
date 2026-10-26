@@ -1,8 +1,8 @@
 import DataMeta from "./DataMeta";
-import { getMetadataTypeModifier, hasMetadataTypeToken } from "../shared/metadataType";
-import { metadataViewApplies, orderMetadataColumns, type MetadataViews } from "../shared/metadataViews";
+import type { RuntimeMetadataColumn } from "../shared/runtimeMetadata";
+import { metadataViewApplies, orderMetadataColumns } from "../shared/metadataViews";
 
-export type Metadata = Partial<MetadataViews> & { column: string; name: string; description: string; type: string };
+export type Metadata = RuntimeMetadataColumn;
 export type MetadataResponse = { metadata: Metadata[]; timestamp: string };
 export type SearchResponse = { metadata: Metadata[]; data: Array<Record<string, unknown>>; timestamp: string };
 const entityPageFieldLimit = 7;
@@ -11,16 +11,16 @@ const entityViews = { chemical: "show_on_chemical_page", species: "show_on_speci
 type SpeciesFallback = { target: string; sources: string[] };
 
 export function detailMeta(item: Metadata): DataMeta {
-  const type = item.type;
-  const link = getMetadataTypeModifier(type, "link");
-  const classification = getMetadataTypeModifier(type, "clas");
-  const classificationLevel = classification && /^\d+$/.test(classification[0]) ? Number(classification[0]) : null;
-  const classificationTag = !classification ? null : classification[1] === undefined || classification[1] === "default" || classification[1] === "original" ? "original" : classification[1];
-  const rendered = link ? "link" : classification ? "clas" : hasMetadataTypeToken(type, "SMILES") ? "smiles" : hasMetadataTypeToken(type, "ref[]") ? "reference" : "";
-  return new DataMeta(rendered, item.column, item.name, item.description, link?.[0] ?? "", hasMetadataTypeToken(type, "chemical") ? "chemical" : hasMetadataTypeToken(type, "specie") || classification ? "specie" : "ignore", {
-    isListName: hasMetadataTypeToken(type, "list_name"), classificationLevel, classificationTag,
+  const classification = item.classification;
+  const classificationLevel = classification?.level ?? null;
+  const classificationTag = !classification ? null : !classification.tag || classification.tag === "default" ? "original" : classification.tag;
+  const rendered = item.link_template ? "link" : classification ? "clas" : item.smiles ? "smiles" : item.reference ? "reference" : "";
+  return new DataMeta(rendered, item.column, item.name, item.description, item.link_template ?? "", item.domain === "chemical" ? "chemical" : item.domain === "species" || classification ? "specie" : "ignore", {
+    isListName: item.list_name, classificationLevel, classificationTag,
     showOnChemicalPage: metadataViewApplies(item, "show_on_chemical_page"),
     showOnSpeciesPage: metadataViewApplies(item, "show_on_species_page"),
+    isPrimary: item.primary_key, isKeyColumn: item.primary_key, hidden: item.hidden,
+    entityKind: item.domain === "chemical" ? "chemical" : item.domain === "species" ? "specie" : "",
   });
 }
 
@@ -29,7 +29,7 @@ export function entityPageColumns(metadata: Metadata[], kind: "chemical" | "spec
   return orderMetadataColumns(metadata.filter(column => metadataViewApplies(column, view)), view).map(detailMeta);
 }
 
-export type SourceEntityRecord = { kind: "chemicals" | "species"; columns: Metadata[]; item: Record<string, unknown> };
+export type SourceEntityRecord = { kind: "chemicals" | "species"; primary_column: string; columns: Metadata[]; item: Record<string, unknown> };
 
 // Catalog-only records follow the same page settings as joined records.
 export function sourceEntityPageDetails(record: SourceEntityRecord, kind: "chemical" | "species"): { meta: DataMeta[]; row: Map<string, string> } | null {
@@ -43,8 +43,8 @@ export function sourceEntityPageDetails(record: SourceEntityRecord, kind: "chemi
 }
 
 function isDefaultClassification(item: Metadata): boolean {
-  const classification = getMetadataTypeModifier(item.type, "clas");
-  return Boolean(classification && (classification[1] === undefined || classification[1] === "default" || classification[1] === "original"));
+  const classification = item.classification;
+  return Boolean(classification && (!classification.tag || classification.tag === "default" || classification.tag === "original"));
 }
 
 function speciesPageFallbacks(metadata: Metadata[], displayed: DataMeta[]): SpeciesFallback[] {
@@ -53,14 +53,12 @@ function speciesPageFallbacks(metadata: Metadata[], displayed: DataMeta[]): Spec
     const sourceNames: string[] = [];
     const item = metadata.find(candidate => candidate.column === column.name);
     if (!item) return [];
-    const explicitDefault = getMetadataTypeModifier(item.type, "default")?.[0];
+    const explicitDefault = item.default_column;
     if (explicitDefault && known.has(explicitDefault)) sourceNames.push(explicitDefault);
-    const classification = getMetadataTypeModifier(item.type, "clas");
-    const level = classification?.[0];
-    if (level && !isDefaultClassification(item)) {
+    const level = item.classification?.level;
+    if (level !== undefined && !isDefaultClassification(item)) {
       const defaults = metadata.filter(candidate => {
-        const candidateClassification = getMetadataTypeModifier(candidate.type, "clas");
-        return candidate.column !== column.name && candidateClassification?.[0] === level && isDefaultClassification(candidate);
+        return candidate.column !== column.name && candidate.classification?.level === level && isDefaultClassification(candidate);
       });
       if (defaults.length === 1) sourceNames.push(defaults[0].column);
     }
@@ -168,5 +166,5 @@ export async function fetchEntityPageDetails(metadataResponse: MetadataResponse,
 export function escapedQueryValue(value: string): string { return value.replaceAll("'", "''"); }
 
 export function entityCondition(column: Metadata, value: string): string {
-  return `${column.column}${hasMetadataTypeToken(column.type, "set") ? " CONTAINS " : " = "}'${escapedQueryValue(value)}'`;
+  return `${column.column}${column.data_type === "set" ? " CONTAINS " : " = "}'${escapedQueryValue(value)}'`;
 }

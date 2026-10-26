@@ -65,18 +65,8 @@ func TestEntityCountColumnRejectsNonlocalSetAndUnsupportedGroup(t *testing.T) {
 		})
 	}
 }
-func TestDocumentRoundTripLegacyModifiers(t *testing.T) {
-	for _, legacy := range []string{"", "search table_2 chemical", "primary invisible", "set[alpha beta] search", "set[<>]", "ref[] link[/reference/%s]", "clas[3][powo] table_specie", "external[classification] default[speciesid]", "text keycolumn", "table_chemical list_name", "chemical chemical_page", "specie species_page"} {
-		c, err := ColumnFromLegacy([]string{"main", "value", legacy, "description", "Label"})
-		require.NoError(t, err)
-		again, err := ColumnFromLegacy([]string{"main", "value", c.LegacyType(), "description", "Label"})
-		require.NoError(t, err)
-		require.Equal(t, c, again)
-	}
+func TestDocumentDecodeRejectsUnknownFieldsAndExtraContent(t *testing.T) {
 	d := validDocument()
-	rows, err := d.Rows()
-	require.NoError(t, err)
-	require.Len(t, rows, 5)
 	raw, err := json.Marshal(d)
 	require.NoError(t, err)
 	_, err = Decode(raw)
@@ -126,15 +116,12 @@ func TestSharedKeysResolveWithoutChangingSavedDefinition(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "classification", resolved.Sheets[0].Columns[0].ExternalSheet)
 	require.Empty(t, d.Sheets[0].Columns[0].ExternalSheet)
-	rows, err := d.Rows()
-	require.NoError(t, err)
-	require.Contains(t, rows["2"][2], "external[classification]")
-	require.NotContains(t, rows["4"][2], example)
 	raw, err := json.Marshal(d)
 	require.NoError(t, err)
 	decoded, err := Decode(raw)
 	require.NoError(t, err)
 	require.Equal(t, &example, decoded.Sheets[1].Columns[0].Example)
+	require.Empty(t, decoded.Sheets[0].Columns[0].ExternalSheet, "persisted v2 definitions retain inferred joins rather than encoding legacy modifiers")
 	d.SchemaVersion = 1
 	resolved, err = d.ResolveJoins()
 	require.NoError(t, err)
@@ -181,13 +168,10 @@ func TestV2EntitySemanticsAndRootRules(t *testing.T) {
 	d.Sheets[0].Columns = append(d.Sheets[0].Columns, Column{Name: "publicationid", DataType: "text"})
 	d.Sheets = append(d.Sheets, Sheet{Name: "publications", SourceSheets: []string{"Publications"}, Columns: []Column{{Name: "publicationid", DataType: "text", PrimaryKey: true}, {Name: "title", DataType: "text", Domain: "publication"}}})
 	require.NoError(t, d.Validate())
-	rows, err := d.Rows()
+	resolved, err := d.ResolveJoins()
 	require.NoError(t, err)
-	for _, row := range rows {
-		if row[1] == "publicationid" {
-			require.Contains(t, row[2], "publication")
-		}
-	}
+	require.Equal(t, "publications", resolved.Sheets[0].Columns[1].ExternalSheet)
+	require.Equal(t, "publication", resolved.Sheets[2].Columns[1].Domain)
 }
 
 func TestExamplesAllowNullButRejectNonStrings(t *testing.T) {
@@ -205,7 +189,7 @@ func TestExamplesAllowNullButRejectNonStrings(t *testing.T) {
 }
 
 func TestNewDraftRequiresCurrentSchemaButHistoricalImportsRemainValid(t *testing.T) {
-	d := validDocument()
+	d := validDocument().NormalizePresentation()
 	raw, err := json.Marshal(d)
 	require.NoError(t, err)
 	_, err = DecodeDraft(raw)
@@ -217,28 +201,6 @@ func TestNewDraftRequiresCurrentSchemaButHistoricalImportsRemainValid(t *testing
 	require.NoError(t, err)
 	_, err = DecodeDraft(raw)
 	require.NoError(t, err)
-}
-
-func TestHistoricalPresentationNormalizesWithoutChangingSourceOrder(t *testing.T) {
-	raw := []byte(`{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Main"],"columns":[{"name":"value","data_type":"text","search":true,"show_in_results":true,"result_order":7},{"name":"other","data_type":"text","search":false}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true}]}]}`)
-	var document Document
-	require.NoError(t, json.Unmarshal(raw, &document))
-	require.Equal(t, Presentation{Apply: true, Order: 1}, document.Sheets[0].Columns[0].Search)
-	require.Equal(t, Presentation{Apply: true, Order: 8}, document.Sheets[0].Columns[0].ShowInResults)
-	require.Equal(t, Presentation{Order: 2}, document.Sheets[0].Columns[1].Search)
-	require.Equal(t, Presentation{Order: 3}, document.Sheets[1].Columns[0].ShowOnSpeciesPage)
-	canonical, err := json.Marshal(document)
-	require.NoError(t, err)
-	require.NotContains(t, string(canonical), "result_order")
-	require.Contains(t, string(canonical), `"search":{"apply":true,"order":1}`)
-	_, err = DecodeDraft(raw)
-	require.Error(t, err, "new authoring must not accept historical boolean flags")
-	decoded, err := DecodeDraft(canonical)
-	require.NoError(t, err)
-	require.Equal(t, document, decoded)
-	var rerun Document
-	require.NoError(t, json.Unmarshal(canonical, &rerun))
-	require.Equal(t, document, rerun, "read migration must be idempotent")
 }
 
 func TestPresentationDraftRequiresCompletePositiveIntegerSettings(t *testing.T) {
@@ -308,20 +270,23 @@ func TestPresentationDraftAllowsSameOrderAcrossGroupsAndViews(t *testing.T) {
 	d.Sheets[0].Columns = append(d.Sheets[0].Columns, Column{Name: "note", DataType: "text", Search: Presentation{Apply: true, Order: 19}, ShowInResults: Presentation{Apply: true, Order: 19}})
 	d.Sheets[1].Columns[1].Search = Presentation{Apply: true, Order: 19}
 	d.Sheets[1].Columns = append(d.Sheets[1].Columns, Column{Name: "species_note", DataType: "text", ShowInResults: Presentation{Apply: true, Order: 19}})
+	d = d.NormalizePresentation()
 	raw, err := json.Marshal(d)
 	require.NoError(t, err)
 	_, err = DecodeDraft(raw)
 	require.NoError(t, err)
 }
 
-func TestHistoricalDuplicateResultOrdersRemainReadable(t *testing.T) {
-	raw := []byte(`{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Main"],"columns":[{"name":"first","data_type":"text","show_in_results":true,"result_order":0},{"name":"second","data_type":"text","show_in_results":true,"result_order":0}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true}]}]}`)
-	d, err := Decode(raw)
+func TestRuntimeDocumentRequiresCanonicalPresentation(t *testing.T) {
+	document := validDocument().NormalizePresentation()
+	raw, err := json.Marshal(document)
 	require.NoError(t, err)
-	require.Equal(t, Presentation{Apply: true, Order: 1}, d.Sheets[0].Columns[0].ShowInResults)
-	require.Equal(t, d.Sheets[0].Columns[0].ShowInResults, d.Sheets[0].Columns[1].ShowInResults)
-	canonical, err := json.Marshal(d)
-	require.NoError(t, err)
-	_, err = DecodeDraft(canonical)
-	require.ErrorContains(t, err, "show_in_results order 1 is shared by columns first and second")
+	for _, legacy := range []string{
+		strings.Replace(string(raw), `"search":{"apply":true,"order":2}`, `"search":true`, 1),
+		strings.Replace(string(raw), `"name":"tags"`, `"name":"tags","result_order":0`, 1),
+	} {
+		require.NotEqual(t, string(raw), legacy)
+		_, err := Decode([]byte(legacy))
+		require.Error(t, err, "runtime decoding requires storage migration before reads")
+	}
 }

@@ -34,12 +34,12 @@ func readRepositoryFile(t *testing.T, name string) string {
 }
 
 func TestCIUsesModuleGoVersionAndMountsRepositoryContracts(t *testing.T) {
-	workflow := readRepositoryFile(t, ".github/workflows/backed-go.yml")
-	require.NotContains(t, workflow, "go-version: stable", "stable can outrun the Go version used to build golangci-lint")
-	require.GreaterOrEqual(t, strings.Count(workflow, "go-version-file: backend/admin/go.mod"), 2)
-	require.Contains(t, workflow, "cache-dependency-path: backend/admin/go.sum")
+	workflow := readRepositoryFile(t, ".gitlab-ci.yml")
+	version := regexp.MustCompile(`(?m)^go (\d+\.\d+)`).FindStringSubmatch(readRepositoryFile(t, "backend/admin/go.mod"))
+	require.Len(t, version, 2)
+	require.Contains(t, workflow, "image: golang:"+version[1]+"-", "CI must use the module's Go release")
 	require.Contains(t, workflow, "make test-backend-container COMPOSE='docker compose'")
-	require.Contains(t, workflow, "args: --config=.golangci.yml")
+	require.Contains(t, workflow, "golangci-lint run --config=.golangci.yml")
 
 	compose := readRepositoryFile(t, "docker-compose.test.yaml")
 	require.Contains(t, compose, "FURANO_REPOSITORY_ROOT: /workspace")

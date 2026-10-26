@@ -16,9 +16,10 @@ func expectAutocompleteVersion(mock sqlmock.Sqlmock, key string) {
 }
 func expectAutocompleteBuild(mock sqlmock.Sqlmock, value, bib string) {
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("reference", "Publication", "ref[]"))
+	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("reference", "Publication", `{"name":"reference","data_type":"text","reference":true}`))
 	mock.ExpectQuery(`SELECT article_id,bibtex_text`).WillReturnRows(sqlmock.NewRows([]string{"id", "text"}).AddRow(value, bib))
 	mock.ExpectQuery(`SELECT DISTINCT member.value`).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(value))
+	mock.ExpectQuery(`SELECT v.document FROM chemdb.tables`).WithArgs("chemdb.data").WillReturnRows(sqlmock.NewRows([]string{"document"}))
 	mock.ExpectCommit()
 }
 func TestAutocompleteRebuildsOnDatasetOrBibliographyGeneration(t *testing.T) {
@@ -97,9 +98,10 @@ func TestChemicalAliasesAutocompleteAreDistinctMembers(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, s.CloseAutocomplete()) })
 	expectAutocompleteVersion(mock, "aliases")
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("names", "Names", "search chemical"))
+	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("names", "Names", `{"name":"names","data_type":"text","domain":"chemical","search":{"apply":true,"order":1}}`))
 	mock.ExpectQuery(`SELECT article_id,bibtex_text`).WillReturnRows(sqlmock.NewRows([]string{"id", "text"}))
 	mock.ExpectQuery(`SELECT DISTINCT member.value`).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("Umbelliferone=Skimmetine").AddRow("Skimmetine=Hydrangine").AddRow("Byakangelicin=5-O-Methyl heraclenol, (+),2''R"))
+	mock.ExpectQuery(`SELECT v.document FROM chemdb.tables`).WithArgs("chemdb.data").WillReturnRows(sqlmock.NewRows([]string{"document"}))
 	mock.ExpectCommit()
 	expectAutocompleteVersion(mock, "aliases")
 	expectAutocompleteVersion(mock, "aliases")
@@ -334,9 +336,10 @@ func TestAutocompleteWarmSearchContinuesDuringInactiveBuild(t *testing.T) {
 		mock.ExpectQuery("SELECT table_data,table_meta.*WHERE created_at").WithArgs(stamp).WillReturnRows(sqlmock.NewRows([]string{"data", "meta", "key"}).AddRow("chemdb.data", "chemdb.meta", "prepared"))
 	}
 	mock.ExpectBegin().WillDelayFor(100 * time.Millisecond)
-	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("reference", "Publication", "ref[]"))
+	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("reference", "Publication", `{"name":"reference","data_type":"text","reference":true}`))
 	mock.ExpectQuery(`SELECT article_id,bibtex_text`).WillReturnRows(sqlmock.NewRows([]string{"id", "text"}).AddRow("new", "title={New coumarins}"))
 	mock.ExpectQuery(`SELECT DISTINCT member.value`).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("new"))
+	mock.ExpectQuery(`SELECT v.document FROM chemdb.tables`).WithArgs("chemdb.data").WillReturnRows(sqlmock.NewRows([]string{"document"}))
 	mock.ExpectCommit()
 	for range 3 {
 		expectAutocompleteVersion(mock, "active")

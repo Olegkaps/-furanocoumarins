@@ -3,10 +3,10 @@ package cassandra
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
 	"admin/internal/autocomplete"
@@ -292,13 +292,18 @@ func (s *Store) autocompleteEntries(ctx context.Context, data, meta string) ([]a
 	var columns []string
 	for rows.Next() {
 		var m autocomplete.Suggestion
-		if err = rows.Scan(&m.Column, &m.ShowName, &m.Type); err != nil {
+		var stored string
+		if err = rows.Scan(&m.Column, &m.ShowName, &stored); err != nil {
 			return nil, nil, errors.Join(err, rows.Close())
 		}
+		definition, err := metadata.DecodeColumn(stored)
+		if err != nil {
+			return nil, nil, errors.Join(err, rows.Close())
+		}
+		applySuggestionDefinition(&m, definition)
 		if m.ShowName == "" {
 			m.ShowName = m.Column
 		}
-		m.Group = autocompleteGroup(m.Type)
 		metas = append(metas, m)
 		columns = append(columns, m.Column)
 	}
@@ -344,7 +349,7 @@ func (s *Store) autocompleteEntries(ctx context.Context, data, meta string) ([]a
 				return nil, nil, errors.Join(fmt.Errorf("autocomplete value exceeds 16 KiB"), rows.Close())
 			}
 			values := []string{value}
-			if metadata.IsChemicalNameList(m.Column, m.Type) {
+			if m.Column == "names" && m.DataType != "set" && m.Domain == "chemical" {
 				values = metadata.ChemicalNames(value)
 			}
 			for _, value := range values {
@@ -355,7 +360,7 @@ func (s *Store) autocompleteEntries(ctx context.Context, data, meta string) ([]a
 				seen[key] = true
 				e := autocomplete.Entry{Suggestion: m}
 				e.Value = value
-				if strings.Contains(m.Type, "ref[") {
+				if m.Reference {
 					e.Text = bibliography[value]
 				}
 				entries = append(entries, e)
@@ -369,34 +374,38 @@ func (s *Store) autocompleteEntries(ctx context.Context, data, meta string) ([]a
 			return nil, nil, err
 		}
 	}
-	combined, enabled, err := classificationAutocompleteEntries(ctx, tx, dataName, metas, 1000000-len(entries))
+	var document metadata.Document
+	var raw []byte
+	err = tx.QueryRowContext(ctx, `SELECT v.document FROM chemdb.tables t JOIN chemdb.metadata_versions v ON v.version=t.metadata_version WHERE t.table_data=$1`, data).Scan(&raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, err
+	}
+	if len(raw) > 0 {
+		if err = json.Unmarshal(raw, &document); err != nil {
+			return nil, nil, err
+		}
+	}
+	combined, generatedColumns, err := classificationAutocompleteEntries(ctx, tx, dataName, metas, 1000000-len(entries), document)
 	if err != nil {
 		return nil, nil, err
 	}
-	if enabled {
-		columns = append(columns, classificationAutocompleteColumn)
-	}
+	columns = append(columns, generatedColumns...)
 	entries = append(entries, combined...)
 	return entries, columns, tx.Commit()
 }
-func autocompleteGroup(t string) string {
-	tokens := strings.Fields(t)
-	for _, token := range tokens {
-		if token == "specie" || token == "table_specie" || strings.HasPrefix(token, "clas[") {
-			return "species"
-		}
+func applySuggestionDefinition(s *autocomplete.Suggestion, c metadata.Column) {
+	s.DataType, s.Search, s.Hidden = c.DataType, c.Search, c.Hidden
+	s.Smiles, s.Reference, s.Domain, s.ListName, s.Classification = c.Smiles, c.Reference, c.Domain, c.ListName, c.Classification
+	switch {
+	case c.Domain == "species" || c.Classification != nil:
+		s.Group = "species"
+	case c.Domain == "chemical" || c.Smiles:
+		s.Group = "chemicals"
+	case c.Domain == "publication" || c.Reference:
+		s.Group = "publications"
+	default:
+		s.Group = "observations"
 	}
-	for _, token := range tokens {
-		if token == "chemical" || token == "table_chemical" || strings.EqualFold(token, "smiles") {
-			return "chemicals"
-		}
-	}
-	for _, token := range tokens {
-		if strings.HasPrefix(token, "ref[") || token == "publication" {
-			return "publications"
-		}
-	}
-	return "observations"
 }
 
 // CloseAutocomplete releases the disposable index during application shutdown.

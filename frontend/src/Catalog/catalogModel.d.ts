@@ -1,4 +1,5 @@
-export type CatalogModelColumn = { column: string; name: string; type: string; description: string };
+import type { RuntimeMetadataColumn } from "../shared/runtimeMetadata";
+export type CatalogModelColumn = RuntimeMetadataColumn;
 export function classificationColumn(columns: CatalogModelColumn[], rank: number): string | undefined;
 export function recordTitle(kind: "chemicals" | "species", columns: CatalogModelColumn[], item: Record<string, unknown>): string;
 export function catalogPageNumber(kind: string, cursor: string, before: string, storage?: Pick<Storage, "getItem">): number | null;

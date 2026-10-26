@@ -16,9 +16,9 @@ func TestSearchMetadataUsesPinnedPresentationAndIgnoresUnjoinedDefinitions(t *te
 	require.NoError(t, err)
 	defer db.Close()
 	version := int64(7)
-	document := `{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Observations"],"columns":[{"name":"speciesid","data_type":"text"},{"name":"names","data_type":"text","search":{"apply":true,"order":9},"show_in_results":{"apply":true,"order":2}}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true}]},{"name":"unused","source_sheets":["Unused"],"columns":[{"name":"names","data_type":"text","search":false,"hidden":true}]}]}`
+	document := `{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Observations"],"columns":[{"name":"speciesid","data_type":"text"},{"name":"names","data_type":"text","search":{"apply":true,"order":9},"show_in_results":{"apply":true,"order":2}}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true}]},{"name":"unused","source_sheets":["Unused"],"columns":[{"name":"names","data_type":"text","search":{"apply":false,"order":3},"hidden":true}]}]}`
 	mock.ExpectQuery(`SELECT created_at,name,version,table_meta,table_data,table_species,is_ok,is_active,metadata_version FROM chemdb.tables WHERE is_active AND is_ok`).WillReturnRows(sqlmock.NewRows([]string{"created_at", "name", "version", "table_meta", "table_data", "table_species", "is_ok", "is_active", "metadata_version"}).AddRow(time.Now(), "dataset", "v2", "chemdb.meta", "chemdb.data", "chemdb.species", true, true, version))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "column", type, description, show_name FROM "chemdb"."meta"`)).WillReturnRows(sqlmock.NewRows([]string{"column", "type", "description", "show_name"}).AddRow("names", "text", "", "Names").AddRow("speciesid", "specie primary", "", "ID"))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "column", type, description, show_name FROM "chemdb"."meta"`)).WillReturnRows(sqlmock.NewRows([]string{"column", "type", "description", "show_name"}).AddRow("names", `{"name":"names","data_type":"text"}`, "", "Names").AddRow("speciesid", `{"name":"speciesid","data_type":"text","domain":"species","primary_key":true}`, "", "ID"))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT document FROM chemdb.metadata_versions WHERE version=$1`)).WithArgs(version).WillReturnRows(sqlmock.NewRows([]string{"document"}).AddRow(document))
 	result, err := NewSearchReader(NewPostgresStore(db)).FetchMetadata(nil)
 	require.NoError(t, err)
@@ -36,8 +36,25 @@ func TestSearchMetadataUsesPinnedPresentationAndIgnoresUnjoinedDefinitions(t *te
 	require.NoError(t, mock.ExpectationsWereMet(), "runtime must read the pinned version rather than latest")
 }
 
-func TestCatalogLegacyPresentationHasCompleteOrderedObjects(t *testing.T) {
-	columns, err := parseCatalogColumns(`[["structures","names","search chemical_page table_4 chemical","","Names"],["structures","hidden","invisible","",""]]`)
+func TestCatalogStructuredPresentationHasCompleteOrderedObjects(t *testing.T) {
+	columns, err := parseCatalogColumns(`[
+  {
+    "name": "names",
+    "label": "Names",
+    "data_type": "text",
+    "domain": "chemical",
+    "search": { "apply": true, "order": 1 },
+    "show_in_results": { "apply": true, "order": 5 },
+    "show_on_chemical_page": { "apply": true, "order": 1 },
+    "show_on_species_page": { "apply": false, "order": 1 }
+  },
+  {
+    "name": "hidden",
+    "data_type": "text",
+    "hidden": true,
+    "show_on_species_page": { "apply": false, "order": 2 }
+  }
+]`)
 	require.NoError(t, err)
 	require.Equal(t, metadata.Presentation{Apply: true, Order: 1}, columns[0].Search)
 	require.Equal(t, metadata.Presentation{Apply: true, Order: 5}, columns[0].ShowInResults)

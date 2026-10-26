@@ -3,13 +3,13 @@ import { mockSavedSearches } from "./search-request";
 import { columnViews } from "./metadata-fixture";
 
 const metadata = [
-  { column: "taxon", name: "Species", type: "search clas[0] specie", ...columnViews({ search: true, order: 1 }) },
-  { column: "parent", name: "Genus", type: "search clas[1] specie", ...columnViews({ search: true, order: 2 }) },
-  { column: "hidden", name: "Hidden species", type: "clas[0][other] specie", ...columnViews({ order: 3 }) },
+  { column: "taxon", name: "Species", data_type: "text", domain: "species", classification: { level: 0 }, ...columnViews({ search: true, order: 1 }) },
+  { column: "parent", name: "Genus", data_type: "text", domain: "species", classification: { level: 1 }, ...columnViews({ search: true, order: 2 }) },
+  { column: "hidden", name: "Hidden species", data_type: "text", domain: "species", classification: { level: 0, tag: "other" }, ...columnViews({ order: 3 }) },
 ];
 const combined = "__classification_name";
-const genus = { column: "parent", type: metadata[1].type, value: "Angelica" };
-const species = { column: "taxon", type: metadata[0].type, value: "archangelica" };
+const genus = { column: "parent", data_type: "text", value: "Angelica" };
+const species = { column: "taxon", data_type: "text", value: "archangelica" };
 
 test.beforeEach(async ({ page }) => {
   await mockSavedSearches(page);
@@ -69,7 +69,7 @@ test("hidden or missing ranks do not create combined option", async ({ page }) =
 
 test("identical labels in different classification systems retain distinct selections", async ({ page }) => {
   const tagged = metadata.slice(0, 2).map(c => ({
-    ...c, column: c.column + "_accepted", type: c.type.replace(/clas\[\d+\]/, "$&[accepted]"),
+    ...c, column: c.column + "_accepted", classification: { ...c.classification, tag: "accepted" },
   }));
   await page.route("**/metadata", route => route.fulfill({ json: { metadata: [...metadata, ...tagged] } }));
   const choices = [
@@ -93,7 +93,7 @@ test("identical labels in different classification systems retain distinct selec
 
 for (const operator of ["OR", "AND"]) {
 test(`selected values and remaining input combine with ${operator}`, async ({ page }) => {
-  const extra = { column: "radicals", name: "Radicals", type: "search set chemical", ...columnViews({ search: true, order: 4 }) };
+  const extra = { column: "radicals", name: "Radicals", data_type: "set", domain: "chemical", ...columnViews({ search: true, order: 4 }) };
   await page.route("**/metadata", route => route.fulfill({ json: { metadata: [...metadata, extra] } }));
   await page.route("**/autocomplete?*", route => route.fulfill({ json: { suggestions: [
     { column: combined, show_name: "genus + species", value: "Angelica archangelica", conditions: [species, genus] },

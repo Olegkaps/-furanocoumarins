@@ -11,6 +11,23 @@ export function copyCommonColumn(sheetName, column) {
   return { ...column, domain: columnDomain(sheetName, column), primary_key: false, external_sheet: undefined };
 }
 
+export function generatedSearchOptions(columns) {
+  const tags = new Map();
+  for (const column of new Map(columns.map(column => [column.name.toLowerCase(), column])).values()) {
+    if (column.hidden || !column.classification || ![0, 1].includes(column.classification.level)) continue;
+    const raw = column.classification.tag || "";
+    const tag = ["default", "original"].includes(raw) ? "" : raw;
+    const ranks = tags.get(tag) || [[], []];
+    ranks[column.classification.level].push(column.name);
+    tags.set(tag, ranks);
+  }
+  return [...tags].filter(([, ranks]) => ranks.every(rank => rank.length === 1)).map(([tag, ranks]) => ({
+    classification_tag: tag,
+    column: `__classification_name_${[...new TextEncoder().encode(tag)].map(byte => byte.toString(16).padStart(2, "0")).join("")}`,
+    genus_column: ranks[1][0], species_column: ranks[0][0], show_name: `genus + species (${tag || "original"})`,
+  }));
+}
+
 // Shared columns must retain identical settings in every joined sheet. Assign
 // orders across their union so even overlapping sheet groups stay consistent.
 export function reorderPreviewColumns(document, view, peers, from, to) {
@@ -83,6 +100,14 @@ export function buildMetadataPreview(document) {
     }
   }
   model.columns = [...columns.values()];
+  if (document.generated_search_columns != null) {
+    const options = generatedSearchOptions(model.columns);
+    model.generatedSearchColumns = document.generated_search_columns.flatMap(setting => {
+      const tag = ["default", "original"].includes(setting.classification_tag) ? "" : setting.classification_tag;
+      const option = options.find(option => option.classification_tag === tag);
+      return option ? [{ ...option, show_name: setting.label || option.show_name, search: setting.search }] : [];
+    });
+  }
   model.search = orderMetadataColumns(model.columns.filter(c => !c.hidden && (metadataViewApplies(c, "search") || c.smiles)), "search");
   const displayed = orderMetadataColumns(model.columns.filter(c => metadataViewApplies(c, "show_in_results")), "show_in_results");
   model.results = displayed.filter(c => !c.domain || c.domain === "publication");

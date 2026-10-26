@@ -12,7 +12,7 @@ import {
 } from "@gravity-ui/icons";
 import { InfoTip } from "../shared/ui/InfoTip";
 import { QueryCompareBar, type CompareSeries } from "./QueryCompareBar";
-import { getMetadataTypeModifier, hasMetadataTypeToken } from "../shared/metadataType";
+import type { RuntimeMetadataColumn } from "../shared/runtimeMetadata";
 import { normalizeTreeClade, selectTreeTaxonomy } from "./treeTaxonomy";
 import { usePublicConfig } from "../shared/publicConfig";
 import {
@@ -1562,7 +1562,7 @@ function PhilogeneticTreeOrNull({
   const { taxonomy, species_meta, meta_names, cladeLevels, smilesColumns,
     refColumns, uniquesByClades, seriesForTree, species } = useMemo(() => {
     const taxonomy = selectTreeTaxonomy(
-      (response["metadata"] ?? []) as Array<{ type: string; column: string; name: string }>,
+      (response["metadata"] ?? []) as RuntimeMetadataColumn[],
       tag,
     );
     const species_meta = ["__root__", ...taxonomy.columns.map((column) => column.column)];
@@ -1577,22 +1577,21 @@ function PhilogeneticTreeOrNull({
       (m: { [index: string]: unknown }) => m["entity_count_key"] === "chemical",
     )?.["column"];
     const chemicalKeyColumn = (response["metadata"] ?? []).find(
-      (m: { type: string }) => hasMetadataTypeToken(m.type, "keycolumn") &&
-        (hasMetadataTypeToken(m.type, "chemical") || getMetadataTypeModifier(m.type, "external")?.[0] === "structures"),
+      (m: RuntimeMetadataColumn) => m.primary_key && m.domain === "chemical",
     )?.["column"];
     const chemicalColumn = chemicalIdentityMode === "all" ? chemicalKeyColumn : configuredChemicalColumn ?? chemicalKeyColumn;
     const smilesColumns = typeof chemicalColumn === "string" && chemicalColumn !== ""
       ? [chemicalColumn]
       : (
-      (response["metadata"] ?? []) as Array<{ [index: string]: string }>
+      (response["metadata"] ?? []) as RuntimeMetadataColumn[]
     )
-      .filter((m) => hasMetadataTypeToken(String(m["type"]), "SMILES"))
+      .filter((m) => m.smiles)
       .map((m) => m["column"]);
     const skipBlankChemicalValues = Boolean(chemicalColumn);
     const refColumns = (
-      (response["metadata"] ?? []) as Array<{ [index: string]: string }>
+      (response["metadata"] ?? []) as RuntimeMetadataColumn[]
     )
-      .filter((m) => hasMetadataTypeToken(String(m["type"]), "ref[]"))
+      .filter((m) => m.reference)
       .map((m) => m["column"]);
 
     const uniquesByClades = buildUniquesByClades(

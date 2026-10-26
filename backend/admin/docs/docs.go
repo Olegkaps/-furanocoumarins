@@ -319,7 +319,7 @@ const docTemplate = `{
         },
         "/autocomplete/{column}": {
             "get": {
-                "description": "Returns prefix-matched values for a column",
+                "description": "Returns fuzzy case-insensitive values for a column",
                 "produces": [
                     "application/json"
                 ],
@@ -417,7 +417,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Uploads Excel file and creates a new table",
+                "description": "Imports an Excel workbook using the latest published metadata version, pinned before workbook parsing. No metadata worksheet is read. Save metadata first if no published version exists.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -702,6 +702,18 @@ const docTemplate = `{
                         "name": "q",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated registered columns (1-8); returns distinct projected rows",
+                        "name": "columns",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Projection row limit (1-100, default 21); requires columns",
+                        "name": "limit",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -797,6 +809,12 @@ const docTemplate = `{
         "admin_internal_presentation_http_search.MetadataResponse": {
             "type": "object",
             "properties": {
+                "generated_search_columns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/metadata.ResolvedGeneratedSearchColumn"
+                    }
+                },
                 "metadata": {
                     "type": "array",
                     "items": {
@@ -818,6 +836,12 @@ const docTemplate = `{
                         "additionalProperties": {}
                     }
                 },
+                "entity_groups": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/search.EntityGroup"
+                    }
+                },
                 "metadata": {
                     "type": "array",
                     "items": {
@@ -826,6 +850,9 @@ const docTemplate = `{
                 },
                 "timestamp": {
                     "type": "string"
+                },
+                "truncated": {
+                    "type": "boolean"
                 }
             }
         },
@@ -843,6 +870,9 @@ const docTemplate = `{
                 "is_ok": {
                     "type": "boolean",
                     "example": true
+                },
+                "metadata_version": {
+                    "type": "integer"
                 },
                 "name": {
                     "type": "string",
@@ -863,6 +893,51 @@ const docTemplate = `{
                 "version": {
                     "type": "string",
                     "example": "v2.0"
+                }
+            }
+        },
+        "metadata.Classification": {
+            "type": "object",
+            "properties": {
+                "level": {
+                    "type": "integer"
+                },
+                "tag": {
+                    "type": "string"
+                }
+            }
+        },
+        "metadata.Presentation": {
+            "type": "object",
+            "properties": {
+                "apply": {
+                    "type": "boolean"
+                },
+                "order": {
+                    "type": "integer"
+                }
+            }
+        },
+        "metadata.ResolvedGeneratedSearchColumn": {
+            "type": "object",
+            "properties": {
+                "classification_tag": {
+                    "type": "string"
+                },
+                "column": {
+                    "type": "string"
+                },
+                "genus_column": {
+                    "type": "string"
+                },
+                "search": {
+                    "$ref": "#/definitions/metadata.Presentation"
+                },
+                "show_name": {
+                    "type": "string"
+                },
+                "species_column": {
+                    "type": "string"
                 }
             }
         },
@@ -911,21 +986,88 @@ const docTemplate = `{
         "search.ColumnMeta": {
             "type": "object",
             "properties": {
+                "classification": {
+                    "$ref": "#/definitions/metadata.Classification"
+                },
                 "column": {
                     "type": "string",
                     "example": "species"
+                },
+                "data_type": {
+                    "type": "string",
+                    "example": "text"
+                },
+                "default_column": {
+                    "type": "string"
                 },
                 "description": {
                     "type": "string",
                     "example": "Plant species name"
                 },
+                "domain": {
+                    "type": "string"
+                },
+                "entity_count_key": {
+                    "type": "string",
+                    "example": "species"
+                },
+                "hidden": {
+                    "type": "boolean"
+                },
+                "link_template": {
+                    "type": "string"
+                },
+                "list_name": {
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string",
                     "example": "Species"
                 },
-                "type": {
-                    "type": "string",
-                    "example": "text search"
+                "primary_key": {
+                    "type": "boolean"
+                },
+                "reference": {
+                    "type": "boolean"
+                },
+                "search": {
+                    "$ref": "#/definitions/metadata.Presentation"
+                },
+                "show_in_results": {
+                    "$ref": "#/definitions/metadata.Presentation"
+                },
+                "show_on_chemical_page": {
+                    "$ref": "#/definitions/metadata.Presentation"
+                },
+                "show_on_species_page": {
+                    "$ref": "#/definitions/metadata.Presentation"
+                },
+                "smiles": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "search.EntityGroup": {
+            "type": "object",
+            "properties": {
+                "columns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/search.ColumnMeta"
+                    }
+                },
+                "count_column": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                },
+                "primary_column": {
+                    "type": "string"
                 }
             }
         }

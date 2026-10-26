@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { defaultMetadataViews } from "../src/shared/metadataViews";
 import type { MetadataDocument } from "../src/Admin/metadataPreviewModel";
 import { isSearchResponse, mockSavedSearches, searchRequestQuery } from "./search-request";
+import { columnViews } from "./metadata-fixture";
 
 async function waitForAccessExpiry(page: Page) {
 	await expect.poll(() => page.evaluate(() => {
@@ -514,14 +515,14 @@ test("passwordless migrated superuser has immediate authority, repeat magic logi
 		aliases: expect.arrayContaining(["Bergapten", "Psoralen"]),
 	});
 	expect(importedPayload.metadata).toEqual(expect.arrayContaining([
-		expect.objectContaining({ column: "chemical", type: expect.stringContaining("chemical") }),
-		expect.objectContaining({ column: "smiles", type: expect.stringContaining("SMILES") }),
-		expect.objectContaining({ column: "species", type: expect.stringContaining("specie") }),
-		expect.objectContaining({ column: "references", type: "ref[]" }),
-		expect.objectContaining({ column: "family", type: expect.stringContaining("clas[1][gbif]") }),
-		expect.objectContaining({ column: "source_link", type: expect.stringContaining("link[https://example.test/articles/%s]") }),
-		expect.objectContaining({ column: "aliases", type: expect.stringContaining("set[Bergapten Psoralen]") }),
-		expect.objectContaining({ column: "tags", type: expect.stringContaining("set[O'Brien&A+B]") }),
+		expect.objectContaining({ column: "chemical", data_type: "text", domain: "chemical" }),
+		expect.objectContaining({ column: "smiles", data_type: "text", smiles: true }),
+		expect.objectContaining({ column: "species", data_type: "text", domain: "species" }),
+		expect.objectContaining({ column: "references", reference: true }),
+		expect.objectContaining({ column: "family", data_type: "text", classification: { level: 1, tag: "gbif" } }),
+		expect.objectContaining({ column: "source_link", data_type: "text", link_template: "https://example.test/articles/%s" }),
+		expect.objectContaining({ column: "aliases", data_type: "set" }),
+		expect.objectContaining({ column: "tags", data_type: "set" }),
 	]));
 
 	// Exercise generated suggestions and CONTAINS using the actual imported
@@ -1074,13 +1075,13 @@ test("repaired imported memberships restore browser authority", async ({ page, r
 test("public scientific search builds queries, groups domain results, and anonymous mutations are denied", async ({ page, request }) => {
 	await mockSavedSearches(page);
 	const metadata = [
-		{ column: "species", name: "Species", description: "Scientific species", type: "table_0 keycolumn search specie" },
-		{ column: "chemical", name: "Chemical", description: "Furanocoumarin", type: "table_0 keycolumn search chemical" },
-		{ column: "smiles", name: "SMILES", description: "Structure", type: "table_1 smiles chemical" },
-		{ column: "safe_source", name: "Safe source", description: "Safe link", type: "table_chemical link[https://example.test/articles/%s]" },
-		{ column: "dangerous_source", name: "Dangerous source", description: "Unsafe legacy link", type: "table_chemical link[javascript:%s]" },
-		{ column: "authority_source", name: "Authority source", description: "Unsafe variable authority", type: "table_chemical link[https://%s.example.test/path]" },
-		{ column: "references", name: "References", description: "Literature", type: "table_ ref[]" },
+		{ ...columnViews({ search: true, results: true }), column: "species", name: "Species", description: "Scientific species", data_type: "text", domain: "species", primary_key: true },
+		{ ...columnViews({ search: true, results: true }), column: "chemical", name: "Chemical", description: "Furanocoumarin", data_type: "text", domain: "chemical", primary_key: true },
+		{ ...columnViews({ results: true }), column: "smiles", name: "SMILES", description: "Structure", data_type: "text", domain: "chemical", smiles: true },
+		{ ...columnViews({ results: true }), column: "safe_source", name: "Safe source", description: "Safe link", data_type: "text", domain: "chemical", link_template: "https://example.test/articles/%s" },
+		{ ...columnViews({ results: true }), column: "dangerous_source", name: "Dangerous source", description: "Unsafe legacy link", data_type: "text", domain: "chemical", link_template: "javascript:%s" },
+		{ ...columnViews({ results: true }), column: "authority_source", name: "Authority source", description: "Unsafe variable authority", data_type: "text", domain: "chemical", link_template: "https://%s.example.test/path" },
+		{ ...columnViews({ results: true }), column: "references", name: "References", description: "Literature", data_type: "set", reference: true },
 	];
 	let capturedQuery = "";
 	await page.route("**/metadata", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ metadata }) }));
@@ -1150,9 +1151,9 @@ test("public scientific search builds queries, groups domain results, and anonym
 test("scientific grouping keeps delimiter-collision tuples distinct", async ({ page }) => {
 	await mockSavedSearches(page);
 	const metadata = [
-		{ column: "species", name: "Species", description: "Species", type: "table_specie keycolumn search" },
-		{ column: "chemical", name: "Chemical", description: "Chemical", type: "table_chemical keycolumn search" },
-		{ column: "references", name: "References", description: "Literature", type: "table_ ref[]" },
+		{ ...columnViews({ search: true, results: true }), column: "species", name: "Species", description: "Species", data_type: "text", domain: "species", primary_key: true },
+		{ ...columnViews({ search: true, results: true }), column: "chemical", name: "Chemical", description: "Chemical", data_type: "text", domain: "chemical", primary_key: true },
+		{ ...columnViews({ results: true }), column: "references", name: "References", description: "Literature", data_type: "set", reference: true },
 	];
 	await page.route("**/metadata", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ metadata }) }));
 	await page.route("**/autocomplete?*", (route) => route.fulfill({ json: { suggestions: [{ column: "species", show_name: "Species", value: "c" }] } }));

@@ -13,6 +13,46 @@ after(() => server.close());
 const cache = await server.ssrLoadModule("/src/shared/apiCache.ts");
 const { api } = await server.ssrLoadModule("/src/shared/api.ts");
 
+test("structured metadata deployment ignores persisted legacy search and metadata responses", async () => {
+  const originalStorage = globalThis.localStorage;
+  const originalGet = api.get;
+  const originalPost = api.post;
+  const legacy = JSON.stringify({
+    writtenAt: Date.now(), expiresAt: Date.now() + 60_000,
+    data: { metadata: [{ column: "names", data_type: "text", domain: "chemical" }] },
+  });
+  const stored = new Map([
+    ["fuco-api-cache:v2:metadata:66225340", JSON.stringify({ ...JSON.parse(legacy), key: "metadata" })],
+    ["fuco-api-cache:v2:s:f212ba4c", JSON.stringify({ ...JSON.parse(legacy), key: "entity-groups-v1:names = 'x'" })],
+  ]);
+  const fresh = { metadata: [{ column: "names", data_type: "text" }], data: [{ names: "x" }] };
+  let metadataCalls = 0;
+  let searchCalls = 0;
+  try {
+    await cache.clearApiCache();
+    globalThis.localStorage = {
+      getItem: key => stored.get(key) ?? null,
+      setItem: (key, value) => stored.set(key, value),
+      removeItem: key => stored.delete(key),
+      key: index => [...stored.keys()][index] ?? null,
+      get length() { return stored.size; },
+    };
+    api.get = async () => { metadataCalls += 1; return { status: 200, data: fresh }; };
+    api.post = async () => { searchCalls += 1; return { status: 200, data: fresh }; };
+    assert.deepEqual((await cache.cachedGet("/metadata")).data, fresh);
+    assert.deepEqual((await cache.cachedSearch("names = 'x'")).data, fresh);
+    await cache.cachedGet("/metadata");
+    await cache.cachedSearch("names = 'x'");
+    assert.equal(metadataCalls, 1);
+    assert.equal(searchCalls, 1);
+  } finally {
+    await cache.clearApiCache();
+    globalThis.localStorage = originalStorage;
+    api.get = originalGet;
+    api.post = originalPost;
+  }
+});
+
 test("explicit public cache endpoints use exact keys while autocomplete stays memory-only", async () => {
   const originalGet = api.get;
   const calls = [];

@@ -1,6 +1,7 @@
 package create_test
 
 import (
+	"encoding/json"
 	"errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,6 +23,7 @@ type mockImporter struct {
 	batchCalls      int
 	setOkErr        error
 	sasiErr         error
+	sasiColumns     []string
 	articleIDs      map[string]string
 	getArticleErr   error
 	lastBatchCols   []string
@@ -93,6 +95,20 @@ func TestImportV2InfersSpeciesAndPublicationJoins(t *testing.T) {
 	require.Empty(t, d.Sheets[0].Columns[0].ExternalSheet)
 	for _, row := range imp.metadata {
 		require.NotContains(t, row, example)
+		var column metadata.Column
+		require.NoError(t, json.Unmarshal([]byte(row[2].(string)), &column))
+		require.Equal(t, row[1], column.Name)
+		require.Equal(t, "text", column.DataType)
+		require.Nil(t, column.Example)
+		if column.Name == "publicationid" {
+			require.Equal(t, "publication", column.Domain)
+		}
+	}
+	for _, row := range imp.sourceCatalog {
+		var columns []metadata.Column
+		require.NoError(t, json.Unmarshal([]byte(row[5].(string)), &columns))
+		require.NotEmpty(t, columns)
+		require.NotEmpty(t, columns[0].Name)
 	}
 }
 
@@ -131,8 +147,9 @@ func (m *mockImporter) GetArticleIds() (map[string]string, error) {
 	return map[string]string{}, nil
 }
 
-func (m *mockImporter) CreateSASIIndex(string, string) error {
+func (m *mockImporter) CreateSASIIndex(_ string, column string) error {
 	m.calls = append(m.calls, "sasi")
+	m.sasiColumns = append(m.sasiColumns, column)
 	return m.sasiErr
 }
 
@@ -143,12 +160,16 @@ type mockStore struct {
 
 type metadataCaptureImporter struct {
 	mockImporter
-	metadata [][]any
+	metadata      [][]any
+	sourceCatalog [][]any
 }
 
 func (m *metadataCaptureImporter) CreateAndBatchInsert(tableName string, columns, keys []string, rows [][]any) error {
 	if strings.HasPrefix(tableName, "chemdb.meta_") {
 		m.metadata = rows
+	}
+	if strings.HasSuffix(tableName, "_sources") {
+		m.sourceCatalog = rows
 	}
 	return m.mockImporter.CreateAndBatchInsert(tableName, columns, keys, rows)
 }
@@ -171,6 +192,13 @@ func assertImportedNameSet(t *testing.T, imp *metadataCaptureImporter, expected 
 	t.Fatal("missing imported name set")
 }
 
+func importedDefinition(t *testing.T, row []any) metadata.Column {
+	t.Helper()
+	var column metadata.Column
+	require.NoError(t, json.Unmarshal([]byte(row[2].(string)), &column))
+	return column
+}
+
 func TestImportTableKeepsSetValuesOutOfMetadata(t *testing.T) {
 	for _, declaration := range []string{"set", "set[<>]"} {
 		t.Run(declaration, func(t *testing.T) {
@@ -180,12 +208,15 @@ func TestImportTableKeepsSetValuesOutOfMetadata(t *testing.T) {
 			require.NoError(t, f.SetSheetRow("main", "A2", &[]any{"1", "Psoralen_Bergapten Bergapten"}))
 			require.NoError(t, f.SetSheetRow("main", "A3", &[]any{"2", "Xanthotoxin Psoralen"}))
 			imp := &metadataCaptureImporter{}
-			_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "derived-set", logging.Nop{})
+			_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "derived-set", logging.Nop{})
 			require.NoError(t, err)
 			found := false
 			for _, row := range imp.metadata {
 				if row[1] == "name" {
-					assert.Equal(t, "search set chemical", row[2])
+					column := importedDefinition(t, row)
+					assert.Equal(t, "set", column.DataType)
+					assert.True(t, column.Search.Apply)
+					assert.Empty(t, column.SetChoices)
 					found = true
 				}
 			}
@@ -197,37 +228,11 @@ func TestImportTableKeepsSetValuesOutOfMetadata(t *testing.T) {
 	}
 }
 
-func TestImportTableBlankColumnModifiersRemainText(t *testing.T) {
-	for _, declaration := range []string{"", " \t\n"} {
-		t.Run(declaration, func(t *testing.T) {
-			f := fullImportWorkbook(t)
-			t.Cleanup(func() { _ = f.Close() })
-			require.NoError(t, f.SetCellValue("meta", "C5", declaration))
-			imp := &metadataCaptureImporter{}
-			_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "blank-modifiers", logging.Nop{})
-			require.NoError(t, err)
-			assert.Contains(t, imp.dataBatchCols, "name TEXT")
-			assert.Equal(t, 1, imp.setOkCalls)
-			found := false
-			for _, row := range imp.metadata {
-				if row[1] == "name" {
-					assert.Equal(t, strings.Trim(declaration, " "), row[2])
-					found = true
-				}
-			}
-			assert.True(t, found)
-			original, err := f.GetCellValue("meta", "C5")
-			require.NoError(t, err)
-			assert.Equal(t, declaration, original)
-		})
-	}
-}
-
 func TestImportTableSetChoiceBoundaries(t *testing.T) {
-	for _, tc := range []struct{ name, declaration, value, want string }{
-		{"empty", "set[<>]", "", "set chemical"},
-		{"explicit", "set[Curated Other]", "Different", "set chemical"},
-		{"apostrophe", "set", "O'Brien", "set chemical"},
+	for _, tc := range []struct{ name, declaration, value string }{
+		{"empty", "set[<>]", ""},
+		{"explicit", "set[Curated Other]", "Different"},
+		{"apostrophe", "set", "O'Brien"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := fullImportWorkbook(t)
@@ -235,7 +240,7 @@ func TestImportTableSetChoiceBoundaries(t *testing.T) {
 			require.NoError(t, f.SetCellValue("meta", "C5", tc.declaration+" chemical"))
 			require.NoError(t, f.SetCellValue("main", "B2", tc.value))
 			imp := &metadataCaptureImporter{}
-			_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", tc.name, logging.Nop{})
+			_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", tc.name, logging.Nop{})
 			require.NoError(t, err)
 			if tc.value == "" {
 				assertImportedNameSet(t, imp)
@@ -244,7 +249,9 @@ func TestImportTableSetChoiceBoundaries(t *testing.T) {
 			}
 			for _, row := range imp.metadata {
 				if row[1] == "name" {
-					assert.Equal(t, tc.want, row[2])
+					column := importedDefinition(t, row)
+					assert.Equal(t, "set", column.DataType)
+					assert.Empty(t, column.SetChoices)
 				}
 			}
 		})
@@ -261,13 +268,15 @@ func TestImportTableSetDefaultsDoNotBecomeMetadataChoices(t *testing.T) {
 	require.NoError(t, f.SetCellValue("meta", "C7", "set[<>]"))
 	require.NoError(t, f.SetCellValue("classification", "B2", "Rutaceae_Apiaceae"))
 	imp := &metadataCaptureImporter{}
-	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "default-species-set", logging.Nop{})
+	_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "default-species-set", logging.Nop{})
 	require.NoError(t, err)
-	types := make(map[string]string)
+	types := make(map[string]metadata.Column)
 	for _, row := range imp.metadata {
-		types[row[1].(string)] = row[2].(string)
+		types[row[1].(string)] = importedDefinition(t, row)
 	}
-	assert.Equal(t, "default[id] set chemical", types["name"])
+	assert.Equal(t, "set", types["name"].DataType)
+	assert.Equal(t, "id", types["name"].DefaultColumn)
+	assert.Empty(t, types["name"].SetChoices)
 	assert.NotContains(t, types, "species")
 	assertImportedNameSet(t, imp, "1")
 }
@@ -280,13 +289,15 @@ func TestImportTableAcceptsSetMembersOutsideLegacyEnumGrammar(t *testing.T) {
 			require.NoError(t, f.SetCellValue("meta", "C5", "set[<>] chemical"))
 			require.NoError(t, f.SetCellValue("main", "B2", value))
 			imp := &metadataCaptureImporter{}
-			_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "invalid-set", logging.Nop{})
+			_, err := importFixtureTable(&mockStore{imp: imp}, f, "meta", "invalid-set", logging.Nop{})
 			require.NoError(t, err)
 			assert.Equal(t, 1, imp.setOkCalls)
 			assertImportedNameSet(t, imp, value)
 			for _, row := range imp.metadata {
 				if row[1] == "name" {
-					assert.Equal(t, "set chemical", row[2])
+					column := importedDefinition(t, row)
+					assert.Equal(t, "set", column.DataType)
+					assert.Empty(t, column.SetChoices)
 				}
 			}
 		})
@@ -369,7 +380,7 @@ func TestImportTableNegativeStoreNotConfigured(t *testing.T) {
 	store := cassandra.NewStore(nil)
 	f := metaWorkbook(t)
 
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.ErrorIs(t, err, cassandra.ErrNotConfigured)
 }
 
@@ -377,60 +388,25 @@ func TestImportTableNegativeInsertFails(t *testing.T) {
 	store := &mockStore{imp: &mockImporter{insertErr: errors.New("insert failed")}}
 	f := fullImportWorkbook(t)
 
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "insert failed")
-}
-
-func TestImportTableNegativeMissingMetaSheet(t *testing.T) {
-	store := &mockStore{imp: &mockImporter{}}
-	f := excelize.NewFile()
-
-	_, err := appcreate.ImportTable(store, f, "missing", "test-table", logging.Nop{})
-	require.Error(t, err)
-}
-
-func TestImportTableNegativeUnknownSheet(t *testing.T) {
-	store := &mockStore{imp: &mockImporter{}}
-	f := excelize.NewFile()
-	setMetaRows(t, f, [][]any{
-		{"sheet", "column", "type", "description", "show_name"},
-		{"unknown", "id", "primary", "", "ID"},
-	})
-
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unknown sheet name")
 }
 
 func TestImportTablePositiveRefCheckSkipped(t *testing.T) {
 	store := &mockStore{imp: &mockImporter{}}
 	f := fullImportWorkbook(t)
 
-	msg, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	msg, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.NoError(t, err)
 	assert.Equal(t, "Column with type 'ref[]' not found, reference check skipped.", msg)
-}
-
-func TestImportTableNegativeConflictingColumnMeta(t *testing.T) {
-	store := &mockStore{imp: &mockImporter{}}
-	f := excelize.NewFile()
-	setMetaRows(t, f, [][]any{
-		{"sheet", "column", "type", "description", "show_name"},
-		{"main", "id", "primary", "first", "ID"},
-		{"main", "id", "text", "second", "ID"},
-	})
-
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "different descriptions")
 }
 
 func TestImportTableNegativeMetaBatchInsertFails(t *testing.T) {
 	store := &mockStore{imp: &mockImporter{batchErr: errors.New("meta batch"), batchErrOn: 1}}
 	f := fullImportWorkbook(t)
 
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "meta batch")
 }
@@ -448,9 +424,9 @@ func TestImportTableNegativeMissingClassification(t *testing.T) {
 	require.NoError(t, f.SetSheetRow("main", "A1", &[]any{"id"}))
 	require.NoError(t, f.SetSheetRow("main", "A2", &[]any{"1"}))
 
-	_, err = appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err = importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "missing classifaction")
+	assert.Contains(t, err.Error(), "classification sheet is required")
 }
 
 func TestImportTableNegativeMissingMain(t *testing.T) {
@@ -466,9 +442,9 @@ func TestImportTableNegativeMissingMain(t *testing.T) {
 	require.NoError(t, f.SetSheetRow("classification", "A1", &[]any{"cid"}))
 	require.NoError(t, f.SetSheetRow("classification", "A2", &[]any{"1"}))
 
-	_, err = appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err = importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "missing main sheet")
+	assert.Contains(t, err.Error(), "main sheet is required")
 }
 
 func TestImportTableNegativeVirtualSheetReadFails(t *testing.T) {
@@ -482,7 +458,7 @@ func TestImportTableNegativeVirtualSheetReadFails(t *testing.T) {
 		{"classification", "cid", "primary", "", "CID"},
 	})
 
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
 }
 
@@ -490,7 +466,7 @@ func TestImportTableNegativeSpeciesBatchFails(t *testing.T) {
 	store := &mockStore{imp: &mockImporter{batchErr: errors.New("species batch"), batchErrOn: 2}}
 	f := fullImportWorkbook(t)
 
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "species batch")
 }
@@ -499,7 +475,7 @@ func TestImportTableNegativeDataBatchFails(t *testing.T) {
 	store := &mockStore{imp: &mockImporter{batchErr: errors.New("data batch"), batchErrOn: 3}}
 	f := fullImportWorkbook(t)
 
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "data batch")
 }
@@ -524,34 +500,9 @@ func TestImportTableNegativeExternalSheetNotFound(t *testing.T) {
 	require.NoError(t, f.SetSheetRow("classification", "A1", &[]any{"cid"}))
 	require.NoError(t, f.SetSheetRow("classification", "A2", &[]any{"1"}))
 
-	_, err = appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err = importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "external' not found")
-}
-
-func TestImportTableMalformedExternalMetadataHasNoCassandraWritesOrPanic(t *testing.T) {
-	for _, malformed := range []string{"external", "external[", "external[]", "external[a][b]", "external[a] external[b]"} {
-		t.Run(malformed, func(t *testing.T) {
-			imp := &mockImporter{}
-			store := &mockStore{imp: imp}
-			f := fullImportWorkbook(t)
-			setMetaRows(t, f, [][]any{
-				{"sheet", "column", "type", "description", "show_name"},
-				{"__LIST__", "main", "main", "", ""},
-				{"__LIST__", "classification", "classification", "", ""},
-				{"main", "id", "primary", "", "ID"},
-				{"main", "name", malformed, "", "Name"},
-				{"classification", "cid", "primary", "", "CID"},
-				{"classification", "species", "text", "", "Species"},
-			})
-			require.NotPanics(t, func() {
-				_, err := appcreate.ImportTable(store, f, "meta", "malformed", logging.Nop{})
-				require.Error(t, err)
-			})
-			require.Zero(t, imp.insertCalls)
-			require.Zero(t, imp.batchCalls)
-		})
-	}
+	assert.Contains(t, err.Error(), "unknown external_sheet ghost")
 }
 
 func TestImportTableNegativeMissingPrimaryKeyInJoin(t *testing.T) {
@@ -562,20 +513,20 @@ func TestImportTableNegativeMissingPrimaryKeyInJoin(t *testing.T) {
 		{"__LIST__", "main", "main", "", ""},
 		{"__LIST__", "classification", "classification", "", ""},
 		{"main", "id", "primary", "", "ID"},
-		{"main", "cls", "external[classification]", "", "Cls"},
+		{"main", "cid", "external[classification]", "", "CID"},
 		{"classification", "cid", "primary", "", "CID"},
 		{"classification", "species", "text", "", "Species"},
 	})
 	_, err := f.NewSheet("main")
 	require.NoError(t, err)
-	require.NoError(t, f.SetSheetRow("main", "A1", &[]any{"id", "cls"}))
+	require.NoError(t, f.SetSheetRow("main", "A1", &[]any{"id", "cid"}))
 	require.NoError(t, f.SetSheetRow("main", "A2", &[]any{"1", "missing"}))
 	_, err = f.NewSheet("classification")
 	require.NoError(t, err)
 	require.NoError(t, f.SetSheetRow("classification", "A1", &[]any{"cid", "species"}))
 	require.NoError(t, f.SetSheetRow("classification", "A2", &[]any{"1", "sp1"}))
 
-	_, err = appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err = importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Not found primary key")
 }
@@ -594,28 +545,10 @@ func TestImportTablePositiveWithSearchIndex(t *testing.T) {
 		{"classification", "species", "text", "", "Species"},
 	})
 
-	msg, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	msg, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.NoError(t, err)
 	assert.Contains(t, msg, "reference check skipped")
 	assert.Contains(t, imp.calls, "sasi")
-}
-
-func TestImportTableResearchTokenDoesNotCreateSearchIndex(t *testing.T) {
-	imp := &mockImporter{}
-	f := fullImportWorkbook(t)
-	setMetaRows(t, f, [][]any{
-		{"sheet", "column", "type", "description", "show_name"},
-		{"__LIST__", "main", "main", "", ""},
-		{"__LIST__", "classification", "classification", "", ""},
-		{"main", "id", "primary", "", "ID"},
-		{"main", "name", "research", "", "Name"},
-		{"classification", "cid", "primary", "", "CID"},
-		{"classification", "species", "text", "", "Species"},
-	})
-
-	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "research-token", logging.Nop{})
-	require.NoError(t, err)
-	assert.NotContains(t, imp.calls, "sasi", "research is an ordinary metadata token, not search")
 }
 
 func TestImportTableSupportsClasLinkAndFiniteSetModifiers(t *testing.T) {
@@ -641,32 +574,12 @@ func TestImportTableSupportsClasLinkAndFiniteSetModifiers(t *testing.T) {
 	require.NoError(t, f.SetSheetRow("classification", "A1", &[]any{"classification_id", "family"}))
 	require.NoError(t, f.SetSheetRow("classification", "A2", &[]any{"class-1", "Rutaceae"}))
 
-	_, err = appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "scientific-modifiers", logging.Nop{})
+	_, err = importFixtureTable(&mockStore{imp: imp}, f, "meta", "scientific-modifiers", logging.Nop{})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{
 		"id TEXT", "classification_id TEXT", "source_link TEXT", "aliases SET<TEXT>", "family TEXT", "uuid UUID",
 	}, imp.dataBatchCols)
 	assert.Contains(t, imp.calls, "sasi", "searchable sets require the store's membership index")
-}
-
-func TestImportTableNearPrimaryTokenHasNoCassandraWrites(t *testing.T) {
-	imp := &mockImporter{}
-	f := fullImportWorkbook(t)
-	setMetaRows(t, f, [][]any{
-		{"sheet", "column", "type", "description", "show_name"},
-		{"__LIST__", "main", "main", "", ""},
-		{"__LIST__", "classification", "classification", "", ""},
-		{"main", "id", "primary", "", "ID"},
-		{"main", "name", "text", "", "Name"},
-		{"classification", "cid", "notprimary", "", "CID"},
-		{"classification", "species", "text", "", "Species"},
-	})
-
-	_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "not-primary", logging.Nop{})
-	require.ErrorContains(t, err, "has no primary column")
-	require.Zero(t, imp.insertCalls)
-	require.Zero(t, imp.batchCalls)
-	require.Zero(t, imp.setOkCalls)
 }
 
 func TestImportTableNegativeSASIIndexFails(t *testing.T) {
@@ -682,7 +595,7 @@ func TestImportTableNegativeSASIIndexFails(t *testing.T) {
 		{"classification", "species", "text", "", "Species"},
 	})
 
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "sasi failed")
 }
@@ -692,7 +605,7 @@ func TestImportTableNegativeSetTableOkFails(t *testing.T) {
 	store := &mockStore{imp: imp}
 	f := fullImportWorkbook(t)
 
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "set ok failed")
 	require.Equal(t, 1, imp.setOkCalls)
@@ -704,7 +617,7 @@ func TestImportTablePositiveRefCheckPassed(t *testing.T) {
 	store := &mockStore{imp: imp}
 	f := refImportWorkbook(t)
 
-	msg, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	msg, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.NoError(t, err)
 	assert.Equal(t, "Reference check passed", msg)
 	require.Equal(t, []string{"article_ids", "set_ok"}, imp.calls[len(imp.calls)-2:], "readiness must be the final external call")
@@ -714,7 +627,7 @@ func TestImportTablePositiveRefCheckFailed(t *testing.T) {
 	store := &mockStore{imp: &mockImporter{articleIDs: map[string]string{}}}
 	f := refImportWorkbook(t)
 
-	msg, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	msg, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(msg, "Failed reference checks:"))
 	assert.Contains(t, msg, "missing article id 'art1'")
@@ -725,7 +638,7 @@ func TestImportTableNegativeGetArticleIdsFails(t *testing.T) {
 	store := &mockStore{imp: imp}
 	f := refImportWorkbook(t)
 
-	_, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "articles failed")
 	require.Zero(t, imp.setOkCalls, "late reference failures must leave the registry row Broken")
@@ -737,7 +650,7 @@ func TestImportTableReferenceLookupPanicCannotMarkTableReady(t *testing.T) {
 	f := refImportWorkbook(t)
 
 	require.Panics(t, func() {
-		_, _ = appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+		_, _ = importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	})
 	require.Zero(t, imp.setOkCalls, "panic containment in the handler must observe a still-Broken table")
 }
@@ -768,7 +681,7 @@ func TestImportTablePositiveDuplicateColumnMetaAllowed(t *testing.T) {
 	require.NoError(t, f.SetSheetRow("classification", "A1", &[]any{"cid"}))
 	require.NoError(t, f.SetSheetRow("classification", "A2", &[]any{"1"}))
 
-	_, err = appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err = importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.NoError(t, err)
 }
 
@@ -780,20 +693,20 @@ func TestImportTablePositiveWithExternalJoin(t *testing.T) {
 		{"__LIST__", "main", "main", "", ""},
 		{"__LIST__", "classification", "classification", "", ""},
 		{"main", "id", "primary", "", "ID"},
-		{"main", "cls", "external[classification]", "", "Cls"},
+		{"main", "cid", "external[classification]", "", "CID"},
 		{"classification", "cid", "primary", "", "CID"},
 		{"classification", "species", "text", "", "Species"},
 	})
 	_, err := f.NewSheet("main")
 	require.NoError(t, err)
-	require.NoError(t, f.SetSheetRow("main", "A1", &[]any{"id", "cls"}))
+	require.NoError(t, f.SetSheetRow("main", "A1", &[]any{"id", "cid"}))
 	require.NoError(t, f.SetSheetRow("main", "A2", &[]any{"1", "1"}))
 	_, err = f.NewSheet("classification")
 	require.NoError(t, err)
 	require.NoError(t, f.SetSheetRow("classification", "A1", &[]any{"cid", "species"}))
 	require.NoError(t, f.SetSheetRow("classification", "A2", &[]any{"1", "sp1"}))
 
-	msg, err := appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	msg, err := importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.NoError(t, err)
 	assert.Contains(t, msg, "reference check skipped")
 }
@@ -819,39 +732,10 @@ func TestImportTableHiddenPrimaryAndExternalKeysJoinByPersistedValue(t *testing.
 	require.NoError(t, f.SetSheetRow("classification", "A1", &[]any{"classification_id", "species"}))
 	require.NoError(t, f.SetSheetRow("classification", "A2", &[]any{"cl#same annotation#ass", "Ruta"}))
 
-	_, err = appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "hidden-primary-join", logging.Nop{})
+	_, err = importFixtureTable(&mockStore{imp: imp}, f, "meta", "hidden-primary-join", logging.Nop{})
 	require.NoError(t, err)
 	require.Positive(t, imp.batchCalls)
 	require.Equal(t, 1, imp.setOkCalls)
-}
-
-func TestImportTableSQLInjectionMaliciousColumnTypeNegative(t *testing.T) {
-	imp := &mockImporter{}
-	store := &mockStore{imp: imp}
-	f := excelize.NewFile()
-	setMetaRows(t, f, [][]any{
-		{"sheet", "column", "type", "description", "show_name"},
-		{"__LIST__", "main", "main", "", ""},
-		{"__LIST__", "classification", "classification", "", ""},
-		{"main", "id", "primary", "", "ID"},
-		{"main", "evil", "text; DROP TABLE chemdb.tables", "", "Evil"},
-		{"classification", "cid", "primary", "", "CID"},
-	})
-	_, err := f.NewSheet("main")
-	require.NoError(t, err)
-	require.NoError(t, f.SetSheetRow("main", "A1", &[]any{"id", "evil"}))
-	require.NoError(t, f.SetSheetRow("main", "A2", &[]any{"1", "payload"}))
-	_, err = f.NewSheet("classification")
-	require.NoError(t, err)
-	require.NoError(t, f.SetSheetRow("classification", "A1", &[]any{"cid"}))
-	require.NoError(t, f.SetSheetRow("classification", "A2", &[]any{"1"}))
-
-	_, err = appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "preflight")
-	require.Zero(t, imp.insertCalls)
-	require.Zero(t, imp.batchCalls)
-	require.Zero(t, imp.setOkCalls)
 }
 
 func TestImportTableSQLInjectionMaliciousColumnNameNegative(t *testing.T) {
@@ -876,74 +760,34 @@ func TestImportTableSQLInjectionMaliciousColumnNameNegative(t *testing.T) {
 	require.NoError(t, f.SetSheetRow("classification", "A1", &[]any{"cid"}))
 	require.NoError(t, f.SetSheetRow("classification", "A2", &[]any{"1"}))
 
-	_, err = appcreate.ImportTable(store, f, "meta", "test-table", logging.Nop{})
+	_, err = importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unsafe Cassandra identifier")
+	assert.Contains(t, err.Error(), "invalid, reserved, or duplicate column")
 	require.Zero(t, imp.insertCalls)
 	require.Zero(t, imp.batchCalls)
 	require.Zero(t, imp.setOkCalls)
 }
 
-func TestImportTableDuplicateAndMalformedDefaultPreflightHasNoWrites(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		rows [][]any
-	}{
-		{name: "duplicate column", rows: [][]any{
-			{"sheet", "column", "type", "description", "show_name"},
-			{"__LIST__", "main", "main", "", ""}, {"__LIST__", "classification", "classification", "", ""},
-			{"main", "id", "primary", "", "ID"}, {"main", "ID", "text", "", "duplicate"},
-			{"classification", "cid", "primary", "", "CID"},
-		}},
-		{name: "duplicate default", rows: [][]any{
-			{"sheet", "column", "type", "description", "show_name"},
-			{"__LIST__", "main", "main", "", ""}, {"__LIST__", "classification", "classification", "", ""},
-			{"main", "id", "primary", "", "ID"}, {"main", "name", "default[id] default[id]", "", "Name"},
-			{"classification", "cid", "primary", "", "CID"},
-		}},
+func TestImportTableInvalidStructuredDefinitionsHaveNoWrites(t *testing.T) {
+	for name, mutate := range map[string]func(*metadata.Document){
+		"duplicate column": func(d *metadata.Document) {
+			d.Sheets[0].Columns = append(d.Sheets[0].Columns, metadata.Column{Name: "ID", DataType: "text"})
+		},
+		"unknown default": func(d *metadata.Document) { d.Sheets[0].Columns[1].DefaultColumn = "missing" },
+		"cyclic defaults": func(d *metadata.Document) {
+			d.Sheets[0].Columns[0].DefaultColumn = "name"
+			d.Sheets[0].Columns[1].DefaultColumn = "id"
+		},
 	} {
-		t.Run(test.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			imp := &mockImporter{}
-			f := fullImportWorkbook(t)
-			setMetaRows(t, f, test.rows)
-			_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "invalid", logging.Nop{})
+			file := fullImportWorkbook(t)
+			defer file.Close()
+			document, err := fixtureMetadata(file, "meta")
+			require.NoError(t, err)
+			mutate(&document)
+			_, err = appcreate.ImportTableWithMetadata(&mockStore{imp: imp}, file, document, 1, "invalid", logging.Nop{})
 			require.Error(t, err)
-			require.Contains(t, err.Error(), "preflight")
-			require.Zero(t, imp.insertCalls)
-			require.Zero(t, imp.batchCalls)
-			require.Zero(t, imp.setOkCalls)
-		})
-	}
-}
-
-func TestImportTableMalformedScientificModifiersHaveNoCassandraWrites(t *testing.T) {
-	for _, columnType := range []string{
-		"clas", "clas[]", "clas[01][]", "clas[01][tag][extra]", "clas[01] clas[02]",
-		"link", "link[]", "link[url][extra]", "link[url] link[other]",
-		"link[javascript:%s]", "link[data:text/html,%s]", "link[http://example.test/%s]", "link[//example.test/%s]",
-		"link[%s]", "link[/%s]", "link[https://%s.example.test/path]", "link[https://user@example.test/%s]",
-		"link[https://example.test/no-placeholder]", "link[https://example.test/%s/%s]", "link[https://example.test/bad path/%s]",
-		"link[https://example.test/\n%s]", "link[https://example.test/%s\\evil]",
-		"link[https://example.test/?id=%s]", "link[https://example.test/path#%s]",
-		"link[/articles?id=%s]", "link[/articles#%s]",
-		"set[]", "set[a][b]", "set[a] set", "set set[a]", "set[a] set[b]",
-	} {
-		t.Run(columnType, func(t *testing.T) {
-			imp := &mockImporter{}
-			f := fullImportWorkbook(t)
-			setMetaRows(t, f, [][]any{
-				{"sheet", "column", "type", "description", "show_name"},
-				{"__LIST__", "main", "main", "", ""},
-				{"__LIST__", "classification", "classification", "", ""},
-				{"main", "id", "primary", "", "ID"},
-				{"main", "name", columnType, "", "Name"},
-				{"classification", "cid", "primary", "", "CID"},
-				{"classification", "species", "text", "", "Species"},
-			})
-
-			_, err := appcreate.ImportTable(&mockStore{imp: imp}, f, "meta", "invalid-modifier", logging.Nop{})
-			require.Error(t, err)
-			require.Contains(t, err.Error(), "preflight")
 			require.Zero(t, imp.insertCalls)
 			require.Zero(t, imp.batchCalls)
 			require.Zero(t, imp.setOkCalls)
@@ -955,6 +799,6 @@ func TestImportTableSQLInjectionMaliciousFileNameNegative(t *testing.T) {
 	store := &mockStore{imp: &mockImporter{}}
 	f := fullImportWorkbook(t)
 
-	_, err := appcreate.ImportTable(store, f, "meta", "'; DELETE FROM chemdb.tables; --", logging.Nop{})
+	_, err := importFixtureTable(store, f, "meta", "'; DELETE FROM chemdb.tables; --", logging.Nop{})
 	require.NoError(t, err)
 }

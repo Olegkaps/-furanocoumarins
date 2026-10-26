@@ -47,7 +47,7 @@ func TestSearchReaderProxyMetadataCachePositive(t *testing.T) {
 	inner := &stubSearchReader{
 		version: version,
 		metadata: &domainsearch.MetadataResponse{
-			Metadata:       []domainsearch.ColumnMeta{{Column: "name", Type: "text"}},
+			Metadata:       []domainsearch.ColumnMeta{{Column: "name", DataType: "text"}},
 			TableTimestamp: version.Timestamp,
 		},
 	}
@@ -120,7 +120,7 @@ func TestSearchReaderProxySwitchBackAndForthPreservesCache(t *testing.T) {
 	inner := &stubSearchReader{
 		version: versionA,
 		metadata: &domainsearch.MetadataResponse{
-			Metadata:       []domainsearch.ColumnMeta{{Column: "name", Type: "text"}},
+			Metadata:       []domainsearch.ColumnMeta{{Column: "name", DataType: "text"}},
 			TableTimestamp: versionA.Timestamp,
 		},
 	}
@@ -133,7 +133,7 @@ func TestSearchReaderProxySwitchBackAndForthPreservesCache(t *testing.T) {
 	proxy.SetActiveVersion(versionB)
 	inner.version = versionB
 	inner.metadata = &domainsearch.MetadataResponse{
-		Metadata:       []domainsearch.ColumnMeta{{Column: "id", Type: "primary"}},
+		Metadata:       []domainsearch.ColumnMeta{{Column: "id", DataType: "text", PrimaryKey: true}},
 		TableTimestamp: versionB.Timestamp,
 	}
 	resultB, err := proxy.FetchMetadata(nil)
@@ -155,7 +155,7 @@ func TestSearchReaderProxyDifferentTableVersionUsesDifferentCacheKey(t *testing.
 	inner := &stubSearchReader{
 		version: versionA,
 		metadata: &domainsearch.MetadataResponse{
-			Metadata:       []domainsearch.ColumnMeta{{Column: "name", Type: "text"}},
+			Metadata:       []domainsearch.ColumnMeta{{Column: "name", DataType: "text"}},
 			TableTimestamp: ts,
 		},
 	}
@@ -168,7 +168,7 @@ func TestSearchReaderProxyDifferentTableVersionUsesDifferentCacheKey(t *testing.
 	proxy.SetActiveVersion(versionB)
 	inner.version = versionB
 	inner.metadata = &domainsearch.MetadataResponse{
-		Metadata:       []domainsearch.ColumnMeta{{Column: "id", Type: "primary"}},
+		Metadata:       []domainsearch.ColumnMeta{{Column: "id", DataType: "text", PrimaryKey: true}},
 		TableTimestamp: ts.Add(time.Hour),
 	}
 	updated, err := proxy.FetchMetadata(nil)
@@ -187,7 +187,7 @@ func TestSearchReaderProxyTTLExpiresNegative(t *testing.T) {
 	inner := &stubSearchReader{
 		version: version,
 		metadata: &domainsearch.MetadataResponse{
-			Metadata:       []domainsearch.ColumnMeta{{Column: "name", Type: "text"}},
+			Metadata:       []domainsearch.ColumnMeta{{Column: "name", DataType: "text"}},
 			TableTimestamp: version.Timestamp,
 		},
 	}

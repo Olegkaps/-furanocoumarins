@@ -3,12 +3,12 @@ import { mockSavedSearches } from "./search-request";
 import { columnViews } from "./metadata-fixture";
 
 const metadata = [
-  { column: "species", name: "Species name", type: "search specie", ...columnViews({ search: true, order: 1 }) },
-  { column: "family", name: "Family", type: "specie clas[7]", ...columnViews({ order: 2 }) },
-  { column: "name", name: "Chemical name", type: "search chemical", ...columnViews({ search: true, order: 3 }) },
-  { column: "formula", name: "Formula", type: "search chemical", ...columnViews({ search: true, order: 4 }) },
-  { column: "smiles", name: "Structure", type: "chemical SMILES", ...columnViews({ search: true, order: 5 }) },
-  { column: "ref", name: "Publication", type: "search set ref[]", ...columnViews({ search: true, order: 6 }) },
+  { column: "species", name: "Species name", data_type: "text", domain: "species", ...columnViews({ search: true, order: 1 }) },
+  { column: "family", name: "Family", data_type: "text", domain: "species", classification: { level: 7 }, ...columnViews({ order: 2 }) },
+  { column: "name", name: "Chemical name", data_type: "text", domain: "chemical", ...columnViews({ search: true, order: 3 }) },
+  { column: "formula", name: "Formula", data_type: "text", domain: "chemical", ...columnViews({ search: true, order: 4 }) },
+  { column: "smiles", name: "Structure", data_type: "text", domain: "chemical", smiles: true, ...columnViews({ search: true, order: 5 }) },
+  { column: "ref", name: "Publication", data_type: "set", reference: true, ...columnViews({ search: true, order: 6 }) },
 ];
 test.beforeEach(async ({ page }) => {
   await mockSavedSearches(page);
@@ -217,7 +217,7 @@ test("all-columns search supports catalogs larger than the explicit-filter limit
   const largeCatalog = Array.from({ length: 80 }, (_, index) => ({
     column: `column${index}`,
     name: `Column ${index}`,
-    type: "search chemical",
+    data_type: "text", domain: "chemical",
     ...columnViews({ search: true, order: index + 1 }),
   }));
   await page.route("**/metadata", (route) =>

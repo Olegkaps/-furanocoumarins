@@ -26,7 +26,7 @@ import { substancePagePath } from "../shared/substanceUrl";
 import { taxonPath, type TaxonLink } from "../TaxonPage/taxonPage";
 import { QueryCompareBar, type CompareSeries } from "./QueryCompareBar";
 import { CitationPopover } from "../shared/ui/CitationPopover";
-import { getMetadataTypeModifier, hasMetadataTypeToken } from "../shared/metadataType";
+import type { RuntimeMetadataColumn } from "../shared/runtimeMetadata";
 import { metadataViewApplies, orderMetadataColumns } from "../shared/metadataViews";
 import { detailMeta, type Metadata } from "./entityPageDetails";
 import { inspectComparePayloads } from "../shared/schemaGuard";
@@ -353,7 +353,7 @@ export function rowsFromResponseData(
     meta.forEach((m) => {
       const rawItem = data_item[m.name];
       const item = rawItem != null ? String(rawItem) : "";
-      // SMILES is often typed without `table_`, so is_chemical is false — still attach to chem.
+      // Keep molecular values attached to the chemical even when result placement is disabled.
       // A configured count key can be hidden, so retain it without making it part
       // of the existing entity grouping or navigation identity.
       const isChemicalEntityColumn = m.is_chemical || m.type === "smiles" || ((m.is_primary || m.is_key_column) && m.entity_kind === "chemical");
@@ -1797,77 +1797,25 @@ function ResultTableOrNull({
     let chemical_count_key = "";
     let species_count_key = "";
 
-    const metadata = orderMetadataColumns(response["metadata"], "show_in_results");
-    metadata.forEach((meta_item: { [index: string]: any }) => {
+    const metadata = orderMetadataColumns<RuntimeMetadataColumn>(response["metadata"], "show_in_results");
+    metadata.forEach((meta_item) => {
       const data_name = meta_item["column"];
-      let data_type = "";
-      let additional_data = "";
-      let classificationLevel: number | null = null;
-      let classificationTag: string | null = null;
-
-      const full_type = meta_item["type"];
-      const linkModifier = getMetadataTypeModifier(full_type, "link");
-      const classificationModifier = getMetadataTypeModifier(full_type, "clas");
-      const externalSheet = getMetadataTypeModifier(full_type, "external")?.[0];
-      if (linkModifier) {
-        data_type = "link";
-        additional_data = linkModifier[0];
-      } else if (classificationModifier) {
-        data_type = "clas";
-      } else if (hasMetadataTypeToken(full_type, "SMILES")) {
-        data_type = "smiles";
-      } else if (hasMetadataTypeToken(full_type, "ref[]")) {
-        data_type = "reference";
-      }
-      if (classificationModifier && /^\d+$/.test(classificationModifier[0])) {
-        classificationLevel = Number(classificationModifier[0]);
-        classificationTag = classificationModifier[1] === undefined || classificationModifier[1] === "default" || classificationModifier[1] === "original" ? "original" : classificationModifier[1];
-      }
-
-      const entityKind = hasMetadataTypeToken(full_type, "chemical") || externalSheet === "structures"
-        ? "chemical" as const
-        : hasMetadataTypeToken(full_type, "specie") || classificationModifier || externalSheet === "classification"
-          ? "specie" as const
-          : "";
-      if (hasMetadataTypeToken(full_type, "keycolumn")) {
-        if (entityKind === "chemical") chem_key_column = data_name;
-        if (entityKind === "specie") specie_key_column = data_name;
+      if (meta_item.primary_key) {
+        if (meta_item.domain === "chemical") chem_key_column = data_name;
+        if (meta_item.domain === "species") specie_key_column = data_name;
       }
       if (meta_item["entity_count_key"] === "chemical") chemical_count_key = data_name;
       if (meta_item["entity_count_key"] === "species") species_count_key = data_name;
 
-      let group_type = "";
-      if (entityKind === "chemical") {
-        group_type = "chemical";
-      } else if (entityKind === "specie") {
-        group_type = "specie";
-      }
       // Result placement is opt-in. Classification still carries its rank and
       // source metadata when selected, but must not leak every taxonomy column
       // into result-side entity panels merely because it is classification.
-      if (!metadataViewApplies(meta_item, "show_in_results")) {
-        group_type = "ignore";
-      }
-      data_meta.push(
-        new DataMeta(
-          data_type,
-          data_name,
-          meta_item["name"],
-          meta_item["description"],
-          additional_data,
-          group_type,
-          {
-            isListName: hasMetadataTypeToken(full_type, "list_name"),
-            classificationLevel, classificationTag,
-            showOnChemicalPage: metadataViewApplies(meta_item, "show_on_chemical_page"),
-            showOnSpeciesPage: metadataViewApplies(meta_item, "show_on_species_page"),
-            isPrimary: hasMetadataTypeToken(full_type, "primary"),
-            isKeyColumn: hasMetadataTypeToken(full_type, "keycolumn"),
-            hidden: meta_item.hidden,
-            entityKind,
-          },
-        ),
-      );
+      const parsed = detailMeta(meta_item);
+      parsed.is_ignore = !metadataViewApplies(meta_item, "show_in_results");
+      parsed.is_chemical = !parsed.is_ignore && parsed.entity_kind === "chemical";
+      parsed.is_specie = !parsed.is_ignore && parsed.entity_kind === "specie";
+      parsed.is_grouping = parsed.is_chemical || parsed.is_specie;
+      data_meta.push(parsed);
     });
 
     return {

@@ -159,7 +159,6 @@
 .structure-sketch__hydrogens button:disabled { opacity: .5; cursor: default; }
 .structure-sketch__hydrogens [role="status"] { color: var(--color-muted); font-size: .9rem; }
 
-.unified-search__generated-note { display: block; color: var(--color-muted); margin-top: 4px; }
 
 .unified-search__combination { border: 0; padding: 0; }
 .unified-search__combination legend { font-weight: 600; margin-bottom: 8px; }

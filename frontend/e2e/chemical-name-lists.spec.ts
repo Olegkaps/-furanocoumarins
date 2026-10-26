@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { isSearchResponse, mockSavedSearches } from "./search-request";
 import { columnViews } from "./metadata-fixture";
-const metadata = [{ column: "names", name: "Chemical names", type: "search table_2 chemical", ...columnViews({ search: true, results: true, order: 2 }) }];
+const metadata = [{ column: "names", name: "Chemical names", data_type: "text", domain: "chemical", ...columnViews({ search: true, results: true, order: 2 }) }];
 test("chemical alias selection uses list membership on home and results pages", async ({ page }) => {
  await mockSavedSearches(page);
  await page.addInitScript(() => { for (const p of ["search", "table"]) localStorage.setItem(`fuco-tour:v1:${p}`, "done"); });

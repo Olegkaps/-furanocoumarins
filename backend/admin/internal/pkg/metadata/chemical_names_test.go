@@ -6,9 +6,14 @@ import (
 )
 
 func TestChemicalNameList(t *testing.T) {
-	require.True(t, IsChemicalNameList("names", "search table_2 chemical"))
-	for _, pair := range [][2]string{{"names", "specie"}, {"formula", "chemical"}, {"names", "set chemical"}, {"names", "set[a b] chemical"}} {
-		require.False(t, IsChemicalNameList(pair[0], pair[1]))
+	require.True(t, (Column{Name: "names", DataType: "text", Domain: "chemical"}).IsChemicalNameList())
+	for _, column := range []Column{
+		{Name: "names", DataType: "text", Domain: "species"},
+		{Name: "formula", DataType: "text", Domain: "chemical"},
+		{Name: "names", DataType: "set", Domain: "chemical"},
+		{Name: "names", DataType: "set", Domain: "chemical", SetChoices: []string{"a", "b"}},
+	} {
+		require.False(t, column.IsChemicalNameList())
 	}
 	require.Equal(t, []string{"Byakangelicin", "5-O-Methyl heraclenol, (+),2''R"}, ChemicalNames(" Byakangelicin =5-O-Methyl heraclenol, (+),2''R=Byakangelicin== "))
 	require.Empty(t, ChemicalNames(" = = "))

@@ -10,12 +10,7 @@ import {
   createSessionEpoch,
   finalizeRotatedCredential,
 } from "../src/shared/sessionEpoch.mjs";
-import {
-  getMetadataTypeModifier,
-  hasMetadataTypeToken,
-  parseMetadataType,
-  safeMetadataLink,
-} from "../src/shared/metadataType.mjs";
+import { safeMetadataLink } from "../src/shared/metadataType.mjs";
 
 test("late stale-token failures reuse the newest rotated access token", () => {
   assert.equal(newerAccessTokenForRetry("Bearer access-v1", "access-v2"), "access-v2");
@@ -132,32 +127,6 @@ test("logout during refresh cannot resurrect storage and revokes the rotated win
   assert.deepEqual(revoked, ["refresh-v2"]);
 });
 
-test("metadata labels use exact tokens outside modifier arguments", () => {
-  assert.equal(hasMetadataTypeToken("text search chemical", "search"), true);
-  assert.equal(hasMetadataTypeToken("research", "search"), false);
-  assert.equal(hasMetadataTypeToken("offset", "set"), false);
-  assert.equal(hasMetadataTypeToken("external[sunset]", "set"), false);
-  assert.equal(hasMetadataTypeToken("ref[]", "ref[]"), true);
-  assert.equal(hasMetadataTypeToken("link[https://example.test/specie/%s]", "specie"), false);
-  assert.equal(hasMetadataTypeToken("clas[chemical]", "chemical"), false);
-  assert.equal(hasMetadataTypeToken("default[table_]", "table_"), false);
-  assert.equal(hasMetadataTypeToken("table_specie", "specie"), true);
-  assert.equal(hasMetadataTypeToken("table_specie", "table_"), true);
-  assert.equal(hasMetadataTypeToken("table_chemical", "chemical"), true);
-  assert.equal(hasMetadataTypeToken("table_chemical", "table_"), true);
-  assert.equal(hasMetadataTypeToken("table_0 keycolumn chemical", "table_"), true);
-  assert.equal(hasMetadataTypeToken("table_12 keycolumn specie", "table_"), true);
-  assert.equal(hasMetadataTypeToken("table_name chemical", "table_"), false);
-  assert.equal(hasMetadataTypeToken("default[table_0] chemical", "table_"), false);
-  assert.equal(hasMetadataTypeToken("link[https://example.test/table_specie/%s]", "specie"), false);
-  assert.equal(hasMetadataTypeToken("table_chemical SMILES", "SMILES"), true);
-  assert.equal(hasMetadataTypeToken("table_chemical smiles", "SMILES"), true);
-  assert.equal(hasMetadataTypeToken("table_chemical SMILES", "smiles"), true);
-  assert.equal(hasMetadataTypeToken("table_chemical Smiles", "SMILES"), false);
-  assert.equal(hasMetadataTypeToken("table_chemical list_name", "list_name"), true);
-  assert.equal(hasMetadataTypeToken("link[/fields/list_name/%s]", "list_name"), false);
-});
-
 test("metadata links allow HTTPS and safe relative destinations only", () => {
   assert.equal(safeMetadataLink("https://example.test/articles/%s", "ref-1"), "https://example.test/articles/ref-1");
   assert.equal(safeMetadataLink("https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:%s", "2639224-4"), "https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:2639224-4");
@@ -191,22 +160,4 @@ test("metadata links allow HTTPS and safe relative destinations only", () => {
   assert.equal(safeMetadataLink("https://example.test/%s/%s", "ref-1"), null);
   assert.equal(safeMetadataLink("https://example.test/?id=%s", "ref-1"), null);
   assert.equal(safeMetadataLink("https://example.test/path#%s", "ref-1"), null);
-});
-
-test("metadata modifiers preserve clas, link, and finite set arguments", () => {
-  assert.deepEqual(getMetadataTypeModifier("table_specie clas[01]", "clas"), ["01"]);
-  assert.deepEqual(getMetadataTypeModifier("clas[01][gbif] table_specie", "clas"), ["01", "gbif"]);
-  assert.deepEqual(getMetadataTypeModifier("table_ link[https://example.test/articles/%s]", "link"), ["https://example.test/articles/%s"]);
-  assert.deepEqual(getMetadataTypeModifier("chemical search set[Bergapten Psoralen]", "set"), ["Bergapten Psoralen"]);
-  assert.equal(hasMetadataTypeToken("chemical search set[Bergapten Psoralen]", "set"), true);
-});
-
-test("malformed and duplicate structured modifiers are rejected", () => {
-  for (const columnType of [
-    "clas", "clas[]", "clas[01][]", "clas[01][tag][extra]", "clas[01] clas[02]",
-    "link", "link[]", "link[url][extra]", "link[url] link[other]",
-    "set[]", "set[a][b]", "set[a] set", "set set[a]", "set[a] set[b]",
-  ]) {
-    assert.equal(parseMetadataType(columnType), null, columnType);
-  }
 });

@@ -4,7 +4,7 @@ import { columnViews } from "./metadata-fixture";
 async function openDrawing(page: Page, smiles: string) {
   await page.addInitScript(() => localStorage.setItem("fuco-tour:v1:search", "done"));
   await page.route("**/metadata", route => route.fulfill({ json: { metadata: [
-    { column: "smiles", name: "Structure", type: "chemical SMILES", ...columnViews({ search: true }) },
+    { column: "smiles", name: "Structure", data_type: "text", domain: "chemical", smiles: true, ...columnViews({ search: true }) },
   ] } }));
   await page.route("**/autocomplete?*", route => route.fulfill({ json: { suggestions: [] } }));
   await page.goto("/search");

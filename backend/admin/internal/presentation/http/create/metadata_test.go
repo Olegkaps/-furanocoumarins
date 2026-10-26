@@ -13,9 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLatestMetadataReturnsCanonicalPresentationForHistoricalVersion(t *testing.T) {
+func TestLatestMetadataReturnsStoredCanonicalPresentation(t *testing.T) {
 	var document metadata.Document
-	require.NoError(t, json.Unmarshal([]byte(`{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Main"],"columns":[{"name":"value","data_type":"text","search":true,"show_in_results":true,"result_order":0}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true}]}]}`), &document))
+	require.NoError(t, json.Unmarshal([]byte(`{"schema_version":2,"importable":true,"sheets":[{"name":"main","source_sheets":["Main"],"columns":[{"name":"value","data_type":"text","search":{"apply":true,"order":1},"show_in_results":{"apply":true,"order":1}}]},{"name":"classification","source_sheets":["Species"],"columns":[{"name":"speciesid","data_type":"text","primary_key":true}]}]}`), &document))
+	document = document.NormalizePresentation()
 	h := &Handler{latestMetadata: func(context.Context) (cassandra.MetadataVersion, error) {
 		return cassandra.MetadataVersion{Version: 8, Document: document, Published: true}, nil
 	}}
@@ -30,7 +31,7 @@ func TestLatestMetadataReturnsCanonicalPresentationForHistoricalVersion(t *testi
 		Document json.RawMessage `json:"document"`
 	}
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&payload))
-	require.EqualValues(t, 8, payload.Version, "read migration must retain the historical version identity")
+	require.EqualValues(t, 8, payload.Version, "reading a definition retains its immutable version identity")
 	require.Contains(t, string(payload.Document), `"search":{"apply":true,"order":1}`)
 	require.NotContains(t, string(payload.Document), "result_order")
 

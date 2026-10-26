@@ -64,9 +64,10 @@ func TestAutocompleteHTTPContracts(t *testing.T) {
 	}
 	version()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("species", "Species", "text specie search"))
+	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("species", "Species", `{"name":"species","data_type":"text","domain":"species","search":{"apply":true,"order":1}}`))
 	mock.ExpectQuery("SELECT article_id,bibtex_text").WillReturnRows(sqlmock.NewRows([]string{"id", "text"}))
 	mock.ExpectQuery("SELECT DISTINCT member.value").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("Angelica archangelica"))
+	mock.ExpectQuery(`SELECT v.document FROM chemdb.tables`).WithArgs("chemdb.data").WillReturnRows(sqlmock.NewRows([]string{"document"}))
 	mock.ExpectCommit()
 	version()
 	version()
@@ -115,9 +116,10 @@ func TestAutocompleteSearchScopeIncludesReferenceColumns(t *testing.T) {
 	}
 	version()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("reference", "Publication", "ref[]"))
+	mock.ExpectQuery(`SELECT "column",show_name,type`).WillReturnRows(sqlmock.NewRows([]string{"column", "show_name", "type"}).AddRow("reference", "Publication", `{"name":"reference","data_type":"text","reference":true}`))
 	mock.ExpectQuery("SELECT article_id,bibtex_text").WillReturnRows(sqlmock.NewRows([]string{"id", "text"}).AddRow("paper-1", "title={Phototoxic coumarins}"))
 	mock.ExpectQuery("SELECT DISTINCT member.value").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("paper-1"))
+	mock.ExpectQuery(`SELECT v.document FROM chemdb.tables`).WithArgs("chemdb.data").WillReturnRows(sqlmock.NewRows([]string{"document"}))
 	mock.ExpectCommit()
 	version()
 	version()

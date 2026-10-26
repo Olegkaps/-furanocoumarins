@@ -19,12 +19,12 @@ const settings = (options = {}) => ({ search: view(), show_in_results: view(), s
 
 test("entity pages honor independent configured order over taxonomy rank and legacy flags", () => {
   const metadata = [
-    { column: "family", name: "Family", type: "specie clas[4] chemical_page species_page", ...settings({ show_on_species_page: view(true, 3), show_on_chemical_page: view(true, 1) }) },
-    { column: "note", name: "Note", type: "specie", ...settings({ show_on_species_page: view(true, 2), show_on_chemical_page: view(true, 2) }) },
-    { column: "genus", name: "Genus", type: "specie clas[1]", ...settings({ show_on_species_page: view(true, 1), show_on_chemical_page: view(true, 3) }) },
-    { column: "species", name: "Species", type: "specie clas[0]", hidden: false, ...settings({ show_on_species_page: view(true, 2) }) },
-    { column: "hidden", name: "Hidden", type: "specie species_page", hidden: true, ...settings({ show_on_species_page: view(true, 1) }) },
-    { column: "disabled", name: "Disabled", type: "specie species_page", ...settings() },
+    { column: "family", name: "Family", data_type: "text", domain: "species", classification: { level: 4 }, ...settings({ show_on_species_page: view(true, 3), show_on_chemical_page: view(true, 1) }) },
+    { column: "note", name: "Note", data_type: "text", domain: "species", ...settings({ show_on_species_page: view(true, 2), show_on_chemical_page: view(true, 2) }) },
+    { column: "genus", name: "Genus", data_type: "text", domain: "species", classification: { level: 1 }, ...settings({ show_on_species_page: view(true, 1), show_on_chemical_page: view(true, 3) }) },
+    { column: "species", name: "Species", data_type: "text", domain: "species", classification: { level: 0 }, hidden: false, ...settings({ show_on_species_page: view(true, 2) }) },
+    { column: "hidden", name: "Hidden", data_type: "text", domain: "species", hidden: true, ...settings({ show_on_species_page: view(true, 1) }) },
+    { column: "disabled", name: "Disabled", data_type: "text", domain: "species", ...settings() },
   ];
   assert.deepEqual(entityPageColumns(metadata, "species").map(column => column.name), ["genus", "note", "species", "family"]);
   assert.deepEqual(entityPageColumns(metadata, "chemical").map(column => column.name), ["family", "note", "genus"]);
@@ -35,7 +35,7 @@ test("stereoisomer cards show observed coverage, source identities, and counts w
     family: {
       timestamp: "now", primary_column: "pubchemcid", count_column: "planar_pubchemcid", group_value: "150888",
       species_count_column: "accepted_name", publication_columns: ["referenceid"],
-      columns: [{ column: "names", name: "Names", type: "search chemical", ...settings({ search: view(true) }) }, { column: "smiles", name: "SMILES", type: "SMILES chemical", ...settings() }],
+      columns: [{ column: "names", name: "Names", data_type: "text", domain: "chemical", ...settings({ search: view(true) }) }, { column: "smiles", name: "SMILES", data_type: "text", domain: "chemical", smiles: true, ...settings() }],
       items: [
         { id: "150888", item: { names: "Columbianetin=Zosimol", smiles: "CO" }, species_count: 4, publication_count: 5, has_observations: true },
         { id: "442104", item: { names: "Columbianetin=Zosimol (-),2'R", smiles: "C@O" }, species_count: 2, publication_count: 0, has_observations: true },
@@ -72,7 +72,7 @@ test("an empty stored chemical family reports zero observed records", () => {
 test("hidden family structures do not render depictions while source identity stays available", () => {
   const html = renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(ChemicalFamilyPanel, {
     family: { timestamp: "now", primary_column: "id", count_column: "id", group_value: "42",
-      columns: [{ column: "smiles", name: "SMILES", type: "SMILES chemical", hidden: true, ...settings() }],
+      columns: [{ column: "smiles", name: "SMILES", data_type: "text", domain: "chemical", smiles: true, hidden: true, ...settings() }],
       items: [{ id: "42", item: { smiles: "CCO" }, species_count: 0, publication_count: 0, has_observations: true }],
     },
   })));
@@ -82,7 +82,7 @@ test("hidden family structures do not render depictions while source identity st
 });
 
 test("entity page projections reject missing and ambiguous records", () => {
-  const metadata = [{ column: "name", name: "Name", description: "", type: "chemical_page chemical", ...settings({ show_on_chemical_page: view(true) }) }];
+  const metadata = [{ column: "name", name: "Name", description: "", data_type: "text", domain: "chemical", ...settings({ show_on_chemical_page: view(true) }) }];
   assert.equal(rowFromEntitySearch({ metadata, data: [] }, "name"), null);
   assert.equal(rowFromEntitySearch({ metadata, data: [{ name: "one" }, { name: "two" }] }, "name"), null);
   assert.deepEqual([...rowFromEntitySearch({ metadata, data: [{ name: "one", aliases: ["a", "b"] }] }, "name")], [["name", "one"], ["aliases", "a, b"]]);
@@ -100,16 +100,16 @@ test("catalog-only page details exclude primary and search fields with disabled 
   const detail = sourceEntityPageDetails({
     kind: "chemicals",
     columns: [
-      { column: "smiles", name: "SMILES", description: "", type: "SMILES chemical_page chemical", ...settings({ show_on_chemical_page: view(true) }) },
-      { column: "id", name: "ID", description: "", type: "primary search chemical", ...settings({ search: view(true) }) },
-      { column: "names", name: "Names", description: "", type: "search chemical", ...settings({ search: view(true) }) },
-      { column: "hidden", name: "Hidden", description: "", type: "invisible chemical", hidden: true, ...settings({ show_on_chemical_page: view(true) }) },
+      { column: "smiles", name: "SMILES", description: "", data_type: "text", domain: "chemical", smiles: true, ...settings({ show_on_chemical_page: view(true) }) },
+      { column: "id", name: "ID", description: "", data_type: "text", domain: "chemical", primary_key: true, ...settings({ search: view(true) }) },
+      { column: "names", name: "Names", description: "", data_type: "text", domain: "chemical", ...settings({ search: view(true) }) },
+      { column: "hidden", name: "Hidden", description: "", data_type: "text", domain: "chemical", hidden: true, ...settings({ show_on_chemical_page: view(true) }) },
     ],
     item: { smiles: "CCO", id: "42", names: "Source-only compound", hidden: "no" },
   }, "chemical");
   assert.deepEqual(detail?.meta.map(column => column.name), ["smiles"]);
   assert.equal(detail?.row.get("names"), "Source-only compound");
-  assert.equal(sourceEntityPageDetails({ kind: "chemicals", columns: [{ column: "id", name: "ID", description: "", type: "primary search chemical", ...settings({ search: view(true) }) }], item: { id: "42" } }, "chemical"), null);
+  assert.equal(sourceEntityPageDetails({ kind: "chemicals", columns: [{ column: "id", name: "ID", description: "", data_type: "text", domain: "chemical", primary_key: true, ...settings({ search: view(true) }) }], item: { id: "42" } }, "chemical"), null);
 });
 
 test("entity page detail projections stay within the search column limit and merge only one identity", () => {
@@ -134,8 +134,8 @@ test("entity page detail projections stay within the search column limit and mer
 
 test("chemical and species detail loading is sequential, bounded, and cancellable", async () => {
   const metadata = kind => ({ timestamp: "2026-09-18T12:00:00Z", metadata: [
-    { column: "identity", name: "Identity", description: "", type: kind === "chemical" ? "SMILES chemical" : "specie", ...settings() },
-    ...Array.from({ length: 25 }, (_, index) => ({ column: `detail_${index}`, name: `Detail ${index}`, description: "", type: kind === "chemical" ? "chemical_page chemical" : "species_page specie", ...settings({ [kind === "chemical" ? "show_on_chemical_page" : "show_on_species_page"]: view(true, index + 1) }) })),
+    { column: "identity", name: "Identity", description: "", data_type: "text", domain: kind, smiles: kind === "chemical", ...settings() },
+    ...Array.from({ length: 25 }, (_, index) => ({ column: `detail_${index}`, name: `Detail ${index}`, description: "", data_type: "text", domain: kind, ...settings({ [kind === "chemical" ? "show_on_chemical_page" : "show_on_species_page"]: view(true, index + 1) }) })),
   ] });
   const chemicalMetadata = metadata("chemical");
   const controller = new AbortController();
@@ -167,13 +167,13 @@ test("chemical and species detail loading is sequential, bounded, and cancellabl
 
 test("species details use explicit and same-rank default classifications without displaying support columns", async () => {
   const metadata = { timestamp: "2026-09-18T12:00:00Z", metadata: [
-    { column: "species_original", name: "Species", description: "", type: "specie clas[0]", ...settings() },
-    { column: "genus_original", name: "Genus", description: "", type: "specie clas[1][original]", ...settings() },
-    { column: "genus_powo", name: "POWO genus", description: "", type: "specie clas[1][powo] species_page", ...settings({ show_on_species_page: view(true, 3) }) },
-    { column: "family_original", name: "Family", description: "", type: "specie clas[4][original]", ...settings() },
-    { column: "family_powo", name: "POWO family", description: "", type: "specie clas[4][powo] species_page", ...settings({ show_on_species_page: view(true, 1) }) },
-    { column: "tribe_pimenov", name: "Pimenov tribe", description: "", type: "specie clas[3][pimenov] species_page default[tribe_original]", ...settings({ show_on_species_page: view(true, 2) }) },
-    { column: "tribe_original", name: "Tribe", description: "", type: "specie clas[3]", ...settings() },
+    { column: "species_original", name: "Species", description: "", data_type: "text", domain: "species", classification: { level: 0 }, ...settings() },
+    { column: "genus_original", name: "Genus", description: "", data_type: "text", domain: "species", classification: { level: 1, tag: "original" }, ...settings() },
+    { column: "genus_powo", name: "POWO genus", description: "", data_type: "text", domain: "species", classification: { level: 1, tag: "powo" }, ...settings({ show_on_species_page: view(true, 3) }) },
+    { column: "family_original", name: "Family", description: "", data_type: "text", domain: "species", classification: { level: 4, tag: "original" }, ...settings() },
+    { column: "family_powo", name: "POWO family", description: "", data_type: "text", domain: "species", classification: { level: 4, tag: "powo" }, ...settings({ show_on_species_page: view(true, 1) }) },
+    { column: "tribe_pimenov", name: "Pimenov tribe", description: "", data_type: "text", domain: "species", classification: { level: 3, tag: "pimenov" }, default_column: "tribe_original", ...settings({ show_on_species_page: view(true, 2) }) },
+    { column: "tribe_original", name: "Tribe", description: "", data_type: "text", domain: "species", classification: { level: 3 }, ...settings() },
   ] };
   assert.deepEqual(entityPageColumns(metadata.metadata, "species").map(column => column.name), ["family_powo", "tribe_pimenov", "genus_powo"]);
   const requests = [];
@@ -202,11 +202,11 @@ test("species details use explicit and same-rank default classifications without
 
 test("species details use one global classification source with original fallbacks", () => {
   const metadata = [
-    { column: "family_original", name: "Family", description: "", type: "specie clas[4] species_page", ...settings({ show_on_species_page: view(true, 1) }) },
-    { column: "family_powo", name: "POWO family", description: "", type: "specie clas[4][powo] species_page", ...settings({ show_on_species_page: view(true, 1) }) },
-    { column: "tribe_original", name: "Tribe", description: "", type: "specie clas[3][original] species_page", ...settings({ show_on_species_page: view(true, 2) }) },
-    { column: "tribe_pimenov", name: "Pimenov tribe", description: "", type: "specie clas[3][pimenov] species_page", ...settings({ show_on_species_page: view(true, 2) }) },
-    { column: "author", name: "Author", description: "", type: "specie species_page", ...settings({ show_on_species_page: view(true, 3) }) },
+    { column: "family_original", name: "Family", description: "", data_type: "text", domain: "species", classification: { level: 4 }, ...settings({ show_on_species_page: view(true, 1) }) },
+    { column: "family_powo", name: "POWO family", description: "", data_type: "text", domain: "species", classification: { level: 4, tag: "powo" }, ...settings({ show_on_species_page: view(true, 1) }) },
+    { column: "tribe_original", name: "Tribe", description: "", data_type: "text", domain: "species", classification: { level: 3, tag: "original" }, ...settings({ show_on_species_page: view(true, 2) }) },
+    { column: "tribe_pimenov", name: "Pimenov tribe", description: "", data_type: "text", domain: "species", classification: { level: 3, tag: "pimenov" }, ...settings({ show_on_species_page: view(true, 2) }) },
+    { column: "author", name: "Author", description: "", data_type: "text", domain: "species", ...settings({ show_on_species_page: view(true, 3) }) },
   ];
   const html = renderToStaticMarkup(createElement(EntityDetailTable, {
     meta: entityPageColumns(metadata, "species"),

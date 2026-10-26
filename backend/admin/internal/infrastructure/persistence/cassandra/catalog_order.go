@@ -1,7 +1,6 @@
 package cassandra
 
 import (
-	"fmt"
 	"regexp"
 	"strings"
 )
@@ -21,7 +20,7 @@ func catalogNameExpression(kind, primary string, columns []CatalogColumn) (strin
 		if err != nil {
 			return "", err
 		}
-		if strings.HasPrefix(column.Type, "set") {
+		if column.DataType == "set" {
 			quoted += "[1]"
 		}
 		if kind == "chemicals" {
@@ -34,14 +33,14 @@ func catalogNameExpression(kind, primary string, columns []CatalogColumn) (strin
 		for _, rank := range []int{1, 0} {
 			var selected *CatalogColumn
 			for i := range columns {
-				flags := strings.Fields(columns[i].Type)
-				if !containsString(flags, fmt.Sprintf("clas[%d]", rank)) {
+				classification := columns[i].Classification
+				if classification == nil || classification.Level != rank {
 					continue
 				}
 				if selected == nil {
 					selected = &columns[i]
 				}
-				if containsString(flags, "tag[default]") || containsString(flags, "tag[original]") {
+				if classification.Tag == "default" || classification.Tag == "original" {
 					selected = &columns[i]
 					break
 				}

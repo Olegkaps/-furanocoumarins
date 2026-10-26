@@ -8,14 +8,10 @@ import {
 import { useNavigate } from "react-router-dom";
 import { cachedAutocomplete, cachedGet } from "../shared/apiCache";
 import { guardMetadataCatalog } from "../shared/schemaGuard";
-import {
-  hasMetadataTypeToken,
-  getMetadataTypeModifier,
-} from "../shared/metadataType";
 import FullNavigation from "../FullNavigation/FullNavigation";
 import { PageTour } from "../shared/tour/PageTour";
 import { searchLiteral } from "./compareQueries";
-import { classificationColumn, classificationSelection, classificationTyped, withClassificationColumn, valueCondition, type ClassificationCondition } from "./classificationAutocomplete";
+import { isClassificationColumn, classificationSelection, classificationTyped, withClassificationColumn, valueCondition, type ClassificationCondition, type GeneratedSearchColumn, type SearchColumn } from "./classificationAutocomplete";
 import { completionKey } from "./queryCompletion";
 import {
   StructureOptions,
@@ -28,15 +24,9 @@ import "./UnifiedSearch.css";
 import { StructureDrawer } from "./StructureDrawer";
 import { MoleculePreview } from "./MoleculePreview";
 import { usePublicConfig } from "../shared/publicConfig";
-import { ClassificationAutocompleteNote } from "./ClassificationAutocompleteNote";
-import { metadataViewApplies, orderMetadataColumns, type MetadataViews } from "../shared/metadataViews";
+import { metadataViewApplies, orderMetadataColumns } from "../shared/metadataViews";
 import { createSavedSearch, savedSearchFallback } from "./SavedSearchWorkspace";
-export type SearchColumn = Partial<MetadataViews> & {
-  column: string;
-  name?: string;
-  show_name?: string;
-  type: string;
-};
+export type { SearchColumn } from "./classificationAutocomplete";
 export type SearchSuggestion = {
   column: string;
   show_name: string;
@@ -58,6 +48,7 @@ export type SearchFormProps = {
   fetchSuggestions: SearchSuggestionProvider;
   onSearch: (query: string) => void;
   classificationLabel?: string;
+  generatedSearchColumns?: GeneratedSearchColumn[] | null;
   columnLabel?: (column: SearchColumn, label: string, groupColumns: SearchColumn[]) => React.ReactNode;
   columnAction?: (column: SearchColumn) => React.ReactNode;
   externalError?: string;
@@ -69,34 +60,32 @@ const label = (column: SearchColumn) =>
   column.show_name || column.name || column.column;
 function group(column: SearchColumn) {
   if (
-    hasMetadataTypeToken(column.type, "specie") ||
-    getMetadataTypeModifier(column.type, "clas")
+    column.domain === "species" || column.classification
   )
     return "Species";
   if (
-    hasMetadataTypeToken(column.type, "chemical") ||
-    hasMetadataTypeToken(column.type, "SMILES")
+    column.domain === "chemical" || column.smiles
   )
     return "Chemicals";
   if (
-    hasMetadataTypeToken(column.type, "publication") ||
-    hasMetadataTypeToken(column.type, "ref[]")
+    column.domain === "publication" || column.reference
   )
     return "Publications";
   return "Other columns";
 }
 
 export function searchableMetadataColumns(metadataColumns: SearchColumn[]) {
-  return orderMetadataColumns(metadataColumns.filter(column => !column.hidden && (metadataViewApplies(column, "search") || hasMetadataTypeToken(column.type, "SMILES"))), "search");
+  return orderMetadataColumns(metadataColumns.filter(column => !column.hidden && (metadataViewApplies(column, "search") || column.smiles)), "search");
 }
 
-export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classificationLabel, columnLabel, columnAction, externalError = "", submitting = false }: SearchFormProps) {
+export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classificationLabel, generatedSearchColumns, columnLabel, columnAction, externalError = "", submitting = false }: SearchFormProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const columns = useMemo(
-    () => withClassificationColumn(orderMetadataColumns(metadataColumns, "search"), classificationLabel),
-    [metadataColumns, classificationLabel],
+  const catalog = useMemo(
+    () => withClassificationColumn(orderMetadataColumns(metadataColumns, "search"), classificationLabel, generatedSearchColumns),
+    [metadataColumns, classificationLabel, generatedSearchColumns],
   );
+  const columns = useMemo(() => searchableMetadataColumns(catalog), [catalog]);
   const [value, setValue] = useState("");
   const [filter, setFilter] = useState<string[] | null>(null);
   const [structure, setStructure] = useState(false);
@@ -114,7 +103,7 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
   const [active, setActive] = useState(-1);
   const [error, setError] = useState("");
   const textColumns = useMemo(
-    () => columns.filter(c => !hasMetadataTypeToken(c.type, "SMILES")),
+    () => columns.filter(c => !c.smiles),
     [columns],
   );
   const selectedColumns = useMemo(
@@ -123,8 +112,8 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
         (c) =>
           (filter === null || filter.includes(c.column)) &&
           (structure
-            ? hasMetadataTypeToken(c.type, "SMILES")
-            : !hasMetadataTypeToken(c.type, "SMILES")),
+            ? c.smiles
+            : !c.smiles),
       ),
     [columns, filter, structure],
   );
@@ -160,7 +149,7 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
                 (s: SearchSuggestion) =>
                   selectedColumns.some((c) => c.column === s.column) &&
                   typeof s.value === "string" &&
-                  (s.column !== classificationColumn || Boolean(classificationSelection(s.conditions, columns))),
+                  (!isClassificationColumn(selectedColumns.find(c => c.column === s.column)!) || Boolean(classificationSelection(s.conditions, catalog, selectedColumns.find(c => c.column === s.column)))),
               )
               .slice(0, 30),
           });
@@ -185,7 +174,7 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
     dismissed,
     value,
     selectedColumns,
-    columns,
+    catalog,
     filter,
     structure,
     options, fetchSuggestions,
@@ -217,15 +206,15 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
       return;
     }
     const exact = conditions
-      .map(
-        (s) =>
-          s.column === classificationColumn
-            ? classificationSelection(s.conditions, columns)
-            : valueCondition(columns.find(c => c.column === s.column)!, s.value),
-      )
+      .flatMap(s => {
+        const column = columns.find(c => c.column === s.column);
+        return column ? [isClassificationColumn(column)
+          ? classificationSelection(s.conditions, catalog, column)
+          : valueCondition(column, s.value)] : [];
+      })
       .join(` ${combination} `);
-    const typed = value.trim() ? selectedColumns.map((c) => c.column === classificationColumn
-      ? classificationTyped(value.trim(), columns)
+    const typed = value.trim() ? selectedColumns.map((c) => isClassificationColumn(c)
+      ? classificationTyped(value.trim(), catalog, c)
       : structure ? `${c.column} ${structureOperator(options)} ${searchLiteral(value.trim())}` : valueCondition(c, value.trim())).join(" OR ") : "";
     const query = [exact, typed ? `(${typed})` : ""].filter(Boolean).join(` ${combination} `);
     onSearch(query);
@@ -255,7 +244,7 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
             type="button"
             aria-pressed={structure}
             disabled={
-              !columns.some((c) => hasMetadataTypeToken(c.type, "SMILES"))
+              !columns.some((c) => c.smiles)
             }
             onClick={() => {
               setStructure(true);
@@ -348,7 +337,7 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => choose(s)}
                 >
-                  {columns.some(c => c.column === s.column && hasMetadataTypeToken(c.type, "SMILES")) && <MoleculePreview smiles={s.value} />}
+                  {columns.some(c => c.column === s.column && c.smiles) && <MoleculePreview smiles={s.value} />}
                   <div className="molecule-suggestion__text">
                   <strong>{s.value}</strong>
                   <small>
@@ -469,7 +458,6 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
                           id={controlId}
                           type="checkbox"
                           aria-label={columnName}
-                          aria-describedby={c.column === classificationColumn ? `${id}-generated-classification` : undefined}
                           checked={selectedTextColumnNames.has(c.column)}
                           onChange={event => {
                             const next = new Set(selectedTextColumnNames);
@@ -479,8 +467,8 @@ export function SearchForm({ metadataColumns, fetchSuggestions, onSearch, classi
                           }}
                         />
                         {columnLabel
-                          ? <span>{columnLabel(c, columnName, members)}{c.column === classificationColumn && <ClassificationAutocompleteNote id={`${id}-generated-classification`} />}</span>
-                          : <label htmlFor={controlId}><span>{columnName}{c.column === classificationColumn && <ClassificationAutocompleteNote id={`${id}-generated-classification`} />}</span></label>}
+                          ? <span>{columnLabel(c, columnName, members)}</span>
+                          : <label htmlFor={controlId}><span>{columnName}</span></label>}
                         {columnAction?.(c)}
                       </div>;
                     })}
@@ -500,6 +488,7 @@ function SearchApp() {
   const navigate = useNavigate();
   const publicConfig = usePublicConfig();
   const [metadataColumns, setMetadataColumns] = useState<SearchColumn[]>([]);
+  const [generatedSearchColumns, setGeneratedSearchColumns] = useState<GeneratedSearchColumn[] | null>();
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const submission = useRef(0);
@@ -509,7 +498,8 @@ function SearchApp() {
     cachedGet("/metadata").then(response => {
       if (!live) return;
       guardMetadataCatalog(response.data?.metadata, response.data);
-      setMetadataColumns(searchableMetadataColumns(response.data.metadata ?? []));
+      setMetadataColumns(response.data.metadata ?? []);
+      setGeneratedSearchColumns(response.data.generated_search_columns);
     }).catch(() => { if (live) setError("Could not load search columns. Reload to try again."); });
     return () => { live = false; };
   }, []);
@@ -538,7 +528,7 @@ function SearchApp() {
     });
   };
   return <><FullNavigation pageName="home" /><PageTour tourId="search" />
-    <SearchForm metadataColumns={metadataColumns} fetchSuggestions={fetchSuggestions} onSearch={startSearch} submitting={submitting} classificationLabel={publicConfig.classification_autocomplete_label} externalError={error} />
+    <SearchForm metadataColumns={metadataColumns} generatedSearchColumns={generatedSearchColumns} fetchSuggestions={fetchSuggestions} onSearch={startSearch} submitting={submitting} classificationLabel={publicConfig.classification_autocomplete_label} externalError={error} />
   </>;
 }
 export default SearchApp;

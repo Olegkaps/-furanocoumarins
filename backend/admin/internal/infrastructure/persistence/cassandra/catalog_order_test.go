@@ -1,6 +1,7 @@
 package cassandra
 
 import (
+	"admin/internal/pkg/metadata"
 	"context"
 	"encoding/json"
 	"regexp"
@@ -35,7 +36,7 @@ func TestCatalogNameSeekBindsTitleAndID(t *testing.T) {
 }
 
 func TestCatalogNameExpressionUsesFullSpeciesAndNameBeforeID(t *testing.T) {
-	columns := []CatalogColumn{{Column: "id", Type: "primary"}, {Column: "species", Type: "clas[0]"}, {Column: "genus", Type: "clas[1]"}, {Column: "names", Type: "text"}}
+	columns := []CatalogColumn{{Column: "id", DataType: "text", PrimaryKey: true}, {Column: "species", DataType: "text", Classification: &metadata.Classification{Level: 0}}, {Column: "genus", DataType: "text", Classification: &metadata.Classification{Level: 1}}, {Column: "names", DataType: "text"}}
 	species, err := catalogNameExpression("species", "id", columns)
 	require.NoError(t, err)
 	require.Contains(t, species, `btrim("genus")`)
@@ -48,8 +49,8 @@ func TestCatalogNameExpressionUsesFullSpeciesAndNameBeforeID(t *testing.T) {
 }
 
 func TestCatalogChemicalNamesPreserveCustomColumnAndLabelSelection(t *testing.T) {
-	for _, candidate := range []CatalogColumn{{Column: "chemical_names", Type: "text"}, {Column: "preferred", Name: "Trivial names", Type: "text"}} {
-		columns := []CatalogColumn{{Column: "id", Type: "primary"}, {Column: "title", Type: "text"}, candidate}
+	for _, candidate := range []CatalogColumn{{Column: "chemical_names", DataType: "text"}, {Column: "preferred", Name: "Trivial names", DataType: "text"}} {
+		columns := []CatalogColumn{{Column: "id", DataType: "text", PrimaryKey: true}, {Column: "title", DataType: "text"}, candidate}
 		expression, err := catalogNameExpression("chemicals", "id", columns)
 		require.NoError(t, err)
 		require.Contains(t, expression, `split_part("`+candidate.Column+`",'=',1)`)

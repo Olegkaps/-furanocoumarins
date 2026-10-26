@@ -14,7 +14,10 @@ Below is an example of the site's UI (home page): search bar, phylogenetic tree,
 ![app ui (tree)](./img/phylogenetic-tree.png)
 ![app ui (table)](./img/search-result.png)
 
-Which data is displayed is determined by metadata inside the uploaded XLSX workbook, as shown below. Using the `__LIST__` type, administrators register workbook sheets that contain the same kind of data and specify the displayed columns.
+Administrators configure worksheet mappings, column semantics and display
+settings in `/admin/metadata`. An upload uses the latest published metadata
+version and pins it to that dataset; metadata worksheets inside an uploaded
+XLSX workbook are not read.
 
 ![settings in Google sheets](./img/fuco_sheets.png)
 ![admin page](./img/admin-page.png)
@@ -253,12 +256,18 @@ view: `search`, `show_in_results`, `show_on_chemical_page`, and
 }
 ```
 
-The structured editor and JSON editor use the same object format. Historical
-boolean flags and zero-based `result_order` migrate automatically on read; no
-manual SQL migration is required. Historical versions and dataset pins remain
-unchanged. Publish the updated metadata and reimport the workbook to apply new
-display settings to a dataset. Hidden columns retain their settings but do not
-appear in these views.
+The structured editor and JSON editor use the same object format. Backend startup
+runs a one-time transactional migration of stored metadata, including historical
+boolean flags, zero-based `result_order`, declaration strings and source catalogs.
+Storage-version markers prevent repeated conversion; runtime readers accept only
+canonical JSON. No manual SQL or workbook reimport is required for this conversion.
+Definition semantics, version IDs, dataset pins and scientific rows are preserved.
+See the [metadata upgrade procedure](deploy/swarm/README.md#one-time-metadata-storage-upgrade)
+before deployment.
+
+Publish updated metadata and reimport the workbook to apply newly edited display
+settings to a dataset. Hidden columns retain their settings but do not appear
+in these views.
 
 **Frontend:**
 - `VITE_REACT_APP_BACKEND_SOURCE` — backend API base URL (used as `BASE_URL` in [frontend/src/config.tsx](frontend/src/config.tsx)). Must be set at build/run time for the frontend to call the API.

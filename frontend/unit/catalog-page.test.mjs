@@ -19,9 +19,9 @@ const { default: DataMeta } = await server.ssrLoadModule("/src/SearchApp/DataMet
 const model = await import("../src/Catalog/catalogModel.mjs");
 
 const columns = [
-  { column: "genus_original", name: "Genus", type: "text clas[1] tag[original]", description: "" },
-  { column: "species_original", name: "Species", type: "text clas[0] tag[original]", description: "" },
-  { column: "species_powo", name: "Species POWO", type: "text clas[0] tag[powo]", description: "" },
+  { column: "genus_original", name: "Genus", data_type: "text", domain: "species", classification: { level: 1, tag: "original" }, description: "" },
+  { column: "species_original", name: "Species", data_type: "text", domain: "species", classification: { level: 0, tag: "original" }, description: "" },
+  { column: "species_powo", name: "Species POWO", data_type: "text", domain: "species", classification: { level: 0, tag: "powo" }, description: "" },
 ];
 
 test("species catalog titles use the original genus plus species", () => {
@@ -31,8 +31,8 @@ test("species catalog titles use the original genus plus species", () => {
 
 test("chemical titles prefer the declared name over source IDs and retain ID fallbacks", () => {
   const chemicalColumns = [
-    { column: "cid", name: "CID", type: "text primary", description: "" },
-    { column: "names", name: "Name", type: "text", description: "" },
+    { column: "cid", name: "CID", data_type: "text", primary_key: true, description: "" },
+    { column: "names", name: "Name", data_type: "text", description: "" },
   ];
   assert.equal(model.recordTitle("chemicals", chemicalColumns, { cid: "6789", names: " Xanthotoxin " }), "Xanthotoxin");
   assert.equal(model.recordTitle("chemicals", chemicalColumns, { cid: "6789", names: " " }), "6789");
@@ -42,19 +42,19 @@ test("chemical titles prefer the declared name over source IDs and retain ID fal
 });
 
 test("chemical titles preserve recognized physical names and trivial-name labels", () => {
-  const primary = { column: "cid", name: "CID", type: "text primary", description: "" };
+  const primary = { column: "cid", name: "CID", data_type: "text", primary_key: true, description: "" };
   for (const column of [
     { column: "chemical_names", name: "Chemical names" },
     { column: "trivial_name", name: "Name" },
     { column: "trivial_names", name: "Trivial names" },
     { column: "preferred_label", name: "Trivial name" },
   ]) {
-    const fields = [primary, { ...column, type: "text", description: "" }];
+    const fields = [primary, { ...column, data_type: "text", description: "" }];
     assert.equal(model.recordTitle("chemicals", fields, { cid: "6789", [column.column]: " Xanthotoxin = Methoxsalen " }), "Xanthotoxin");
   }
   const fields = [primary,
-    { column: "title", name: "Title", type: "text", description: "" },
-    { column: "trivial_names", name: "Trivial names", type: "text", description: "" },
+    { column: "title", name: "Title", data_type: "text", description: "" },
+    { column: "trivial_names", name: "Trivial names", data_type: "text", description: "" },
   ];
   assert.equal(model.recordTitle("chemicals", fields, { cid: "6789", title: "Earlier title", trivial_names: "Xanthotoxin" }), "Xanthotoxin");
 });

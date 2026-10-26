@@ -10,6 +10,7 @@ import { ChemicalPageView } from "../SubstancePage/SubstancePage";
 import { TaxonPageView } from "../TaxonPage/TaxonomyPage";
 import { ReadOnlyPageContent } from "../features/editable-page/EditablePageContent";
 import type { MetadataView } from "../shared/metadataViews";
+import type { GeneratedSearchColumn } from "../SearchApp/classificationAutocomplete";
 
 const views = ["Search", "Results table", "Chemical page", "Species page", "Classification"] as const;
 type EditColumn = (column: PreviewColumn) => void;
@@ -118,7 +119,7 @@ export default function MetadataPreview({ document, validating = false, onEditCo
       {views.map(name => <button key={name} className="btn" type="button" aria-pressed={view === name} onClick={() => { controller.update(null); setView(name); }}>{name}</button>)}
     </div>
     {validating && !document ? <div role="status"><h3>Checking draft preview…</h3><p>Validating JSON and join rules.</p></div> : model.errors.length > 0 ? <div role="status"><h3>Preview unavailable</h3><ul>{model.errors.map((error, index) => <li key={index}>{error}</li>)}</ul></div> : <>
-      {view === "Search" && <SearchPreview columns={model.search} />}
+      {view === "Search" && <SearchPreview columns={model.columns} generatedSearchColumns={model.generatedSearchColumns} />}
       {view === "Results table" && <ResultsPreview model={model} />}
       {view === "Chemical page" && <EntityPagePreview kind="chemical" columns={model.chemicalPage} smilesColumn={model.structures[0]} />}
       {view === "Species page" && <EntityPagePreview kind="species" columns={model.speciesPage} />}
@@ -130,13 +131,13 @@ export default function MetadataPreview({ document, validating = false, onEditCo
   </aside></ColumnDragContext.Provider></ReorderColumnsContext.Provider></EditColumnContext.Provider>;
 }
 
-export function SearchPreview({ columns }: { columns: PreviewColumn[] }) {
+export function SearchPreview({ columns, generatedSearchColumns }: { columns: PreviewColumn[]; generatedSearchColumns?: GeneratedSearchColumn[] }) {
   const [submitted, setSubmitted] = useState(false);
   const [query, setQuery] = useState("");
   const searchColumns = columns.map(previewSearchColumn);
   return <section aria-label="Search preview">
     <div className="metadata-preview-scroll" role="region" aria-label="Public search form" tabIndex={0}>
-      <SearchForm metadataColumns={searchColumns} fetchSuggestions={async request => draftSuggestions(columns, request.value, request.columns)} onSearch={value => { setQuery(value); setSubmitted(true); }}
+      <SearchForm metadataColumns={searchColumns} generatedSearchColumns={generatedSearchColumns} fetchSuggestions={async request => draftSuggestions(columns, request.value, request.columns)} onSearch={value => { setQuery(value); setSubmitted(true); }}
         columnLabel={(column, label, members) => {
           const source = columns.find(candidate => candidate.name === column.column);
           const peers = members.flatMap(member => columns.filter(candidate => candidate.name === member.column));
@@ -149,9 +150,7 @@ export function SearchPreview({ columns }: { columns: PreviewColumn[] }) {
 }
 
 function previewSearchColumn(column: PreviewColumn): SearchColumn {
-  const classification = column.classification ? ` clas[${column.classification.level}][${previewClassificationTag(column)}]` : "";
-  const domain = column.domain === "species" ? "specie" : column.domain === "chemical" ? "chemical" : column.reference || column.domain === "publication" ? "publication" : "";
-  return { ...column, column: column.name, name: column.name, show_name: column.label || column.name, type: `${domain} search${column.reference ? " ref[]" : ""}${column.data_type === "set" ? " set" : ""}${column.smiles ? " SMILES" : ""}${classification}` };
+  return { ...column, column: column.name, name: column.name, show_name: column.label || column.name };
 }
 
 function previewClassificationTag(column: PreviewColumn) {
@@ -162,6 +161,16 @@ function previewClassificationTag(column: PreviewColumn) {
 function draftSuggestions(columns: PreviewColumn[], value: string, selected: SearchColumn[]) {
   const needle = value.toLowerCase();
   return selected.flatMap(column => {
+    if (column.genus_column && column.species_column) {
+      const genus = columns.find(candidate => candidate.name === column.genus_column)?.example;
+      const species = columns.find(candidate => candidate.name === column.species_column)?.example;
+      const g = genus?.trim() || "", s = species?.trim() || "";
+      const fullName = !g || !s || s.toLowerCase() === g.toLowerCase() ? ""
+        : s.toLowerCase().startsWith(`${g.toLowerCase()} `) ? s : `${g} ${s}`;
+      return fullName.toLowerCase().includes(needle) && fullName ? [{ column: column.column, show_name: column.show_name || column.column, value: fullName, conditions: [
+        { column: column.genus_column, data_type: "text" as const, value: genus! }, { column: column.species_column, data_type: "text" as const, value: species! },
+      ] }] : [];
+    }
     const source = columns.find(candidate => candidate.name === column.column);
     if (!source) return [];
     return (source.set_choices?.length ? source.set_choices : source.example ? [source.example] : []).filter(candidate => candidate.toLowerCase().includes(needle)).map(candidate => ({ column: column.column, show_name: column.show_name || column.column, value: candidate }));

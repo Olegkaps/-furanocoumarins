@@ -1,6 +1,6 @@
 export function classificationColumn(columns, rank) {
-  const matching = columns.filter((column) => new RegExp(`(?:^|\\s)clas\\[${rank}\\](?:\\s|$)`).test(column.type));
-  return matching.find((column) => /(?:^|\s)tag\[(?:default|original)\](?:\s|$)/.test(column.type))?.column ?? matching[0]?.column;
+  const matching = columns.filter((column) => column.classification?.level === rank);
+  return matching.find((column) => !column.classification.tag || ["default", "original"].includes(column.classification.tag))?.column ?? matching[0]?.column;
 }
 
 function textValue(value) {
@@ -15,7 +15,7 @@ export function recordTitle(kind, columns, item) {
     const species = textValue(item[classificationColumn(columns, 0) ?? ""]);
     if (genus || species) return [genus, species].filter(Boolean).join(" ");
   }
-  const primary = columns.find((column) => /(?:^|\s)primary(?:\s|$)/.test(column.type));
+  const primary = columns.find((column) => column.primary_key);
   const chemicalNames = kind === "chemicals" ? columns.find((column) => column !== primary
     && (/(?:^|_)(?:chemical_)?names?(?:$|_)/i.test(column.column) || /trivial name/i.test(column.name))) : undefined;
   const preferred = chemicalNames ?? columns.find((column) => column !== primary && /^(?:chemical_?name|name|names|title)$/i.test(column.column));

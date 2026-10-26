@@ -51,10 +51,36 @@ func (r *SearchReader) FetchMetadata(c *fiber.Ctx) (*domainsearch.MetadataRespon
 	if err != nil {
 		return nil, err
 	}
+	var generated *[]metadata.ResolvedGeneratedSearchColumn
+	if document.GeneratedSearchColumns != nil {
+		physical := []metadata.Column{}
+		definitions := presentationColumns(document, "")
+		for _, column := range columns {
+			definition, found := definitions[column.Column]
+			if !found {
+				var err error
+				definition, err = metadata.DecodeColumn(column.Type)
+				if err != nil {
+					return nil, err
+				}
+			}
+			physical = append(physical, definition)
+		}
+		resolved, resolveErr := document.ResolveGeneratedSearchColumns(physical)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		generated = &resolved
+	}
+	runtimeColumns, err := toDomainColumnMeta(columns, document)
+	if err != nil {
+		return nil, err
+	}
 	return &domainsearch.MetadataResponse{
-		Metadata:       toDomainColumnMeta(columns, document),
-		TableTimestamp: activeTable.Timestamp,
-		TableVersion:   tableVersion(activeTable),
+		Metadata:               runtimeColumns,
+		GeneratedSearchColumns: generated,
+		TableTimestamp:         activeTable.Timestamp,
+		TableVersion:           tableVersion(activeTable),
 	}, nil
 }
 
@@ -84,11 +110,7 @@ func (r *SearchReader) FetchSearchData(
 		matches, err := r.store.searchStructures(ctx, e.Value, []string{e.Column}, 100000, chemistry.Options{BondOrder: flags[0], AllowHeteroAtoms: flags[1], Stereochemistry: flags[2]}, false, version.TableData)
 		set := false
 		if len(matches) > 0 {
-			column, parseErr := metadata.ColumnFromLegacy([]string{"", e.Column, matches[0].Type, "", ""})
-			if parseErr != nil {
-				return structureMatches{}, parseErr
-			}
-			set = column.DataType == "set"
+			set = matches[0].DataType == "set"
 		}
 
 		values := make([]string, len(matches))
@@ -118,7 +140,11 @@ func (r *SearchReader) FetchSearchData(
 			if err := rows.Scan(&column, &kind); err != nil {
 				return nil, err
 			}
-			if metadata.IsChemicalNameList(column, kind) {
+			definition, err := metadata.DecodeColumn(kind)
+			if err != nil {
+				return nil, err
+			}
+			if definition.IsChemicalNameList() {
 				nameLists[column] = true
 			}
 		}
@@ -140,7 +166,7 @@ func sameTableVersion(left, right domainsearch.TableVersion) bool {
 	return left.Timestamp.Equal(right.Timestamp) && left.Version == right.Version && left.TableData == right.TableData
 }
 
-func toDomainColumnMeta(columns []*ColumnMeta, document metadata.Document) []domainsearch.ColumnMeta {
+func toDomainColumnMeta(columns []*ColumnMeta, document metadata.Document) ([]domainsearch.ColumnMeta, error) {
 	countKeys := document.EntityCountColumns()
 	definitions := presentationColumns(document, "")
 	positions := map[string]int{}
@@ -164,10 +190,17 @@ func toDomainColumnMeta(columns []*ColumnMeta, document metadata.Document) []dom
 		out[i] = domainsearch.ColumnMeta{
 			Column:      col.Column,
 			Name:        col.Name,
-			Type:        col.Type,
 			Description: col.Description,
 		}
-		applyColumnPresentation(&out[i], definitions, i+1)
+		definition, found := definitions[col.Column]
+		if !found {
+			var err error
+			definition, err = metadata.DecodeColumn(col.Type)
+			if err != nil {
+				return nil, err
+			}
+		}
+		applyColumnDefinition(&out[i], definition)
 		switch col.Column {
 		case countKeys["species"]:
 			out[i].EntityCountKey = "species"
@@ -175,7 +208,7 @@ func toDomainColumnMeta(columns []*ColumnMeta, document metadata.Document) []dom
 			out[i].EntityCountKey = "chemical"
 		}
 	}
-	return out
+	return out, nil
 }
 
 func presentationColumns(document metadata.Document, sheetName string) map[string]metadata.Column {
@@ -201,7 +234,7 @@ func presentationColumns(document metadata.Document, sheetName string) map[strin
 		visit("main")
 	}
 	definitions := map[string]metadata.Column{}
-	for _, sheet := range document.Sheets {
+	for _, sheet := range resolved.Sheets {
 		if sheetName != "" && sheet.Name != sheetName {
 			continue
 		}
@@ -209,18 +242,45 @@ func presentationColumns(document metadata.Document, sheetName string) map[strin
 			continue
 		}
 		for _, c := range sheet.Columns {
+			if existing, found := definitions[c.Name]; found && existing.PrimaryKey && !c.PrimaryKey {
+				continue
+			}
+			switch {
+			case sheet.Name == "structures" || c.ExternalSheet == "structures":
+				c.Domain = "chemical"
+			case sheet.Name == "classification" || c.ExternalSheet == "classification":
+				c.Domain = "species"
+			case sheet.Name == "publication" || sheet.Name == "publications" || c.ExternalSheet == "publication" || c.ExternalSheet == "publications":
+				c.Domain = "publication"
+			}
 			definitions[c.Name] = c
 		}
 	}
 	return definitions
 }
 
-func applyColumnPresentation(column *domainsearch.ColumnMeta, definitions map[string]metadata.Column, position int) {
+func applyColumnPresentation(column *domainsearch.ColumnMeta, definitions map[string]metadata.Column) {
 	definition, found := definitions[column.Column]
 	if !found {
-		definition, _ = metadata.ColumnFromLegacy([]string{"", column.Column, column.Type, "", ""})
+		return
 	}
-	definition.NormalizePresentation(position)
+	applyColumnDefinition(column, definition)
+}
+
+func applyColumnDefinition(column *domainsearch.ColumnMeta, definition metadata.Column) {
+	if definition.Label != "" {
+		column.Name = definition.Label
+	}
+	column.Description = definition.Description
+	column.DataType = definition.DataType
+	column.PrimaryKey = definition.PrimaryKey
+	column.Domain = definition.Domain
+	column.Reference = definition.Reference
+	column.Smiles = definition.Smiles
+	column.ListName = definition.ListName
+	column.Classification = definition.Classification
+	column.LinkTemplate = definition.LinkTemplate
+	column.DefaultColumn = definition.DefaultColumn
 	column.Search = definition.Search
 	column.ShowInResults = definition.ShowInResults
 	column.ShowOnChemicalPage = definition.ShowOnChemicalPage

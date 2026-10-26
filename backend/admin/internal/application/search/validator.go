@@ -3,7 +3,6 @@ package search
 import (
 	"fmt"
 
-	appcreate "admin/internal/application/create"
 	domainsearch "admin/internal/domain/search"
 	"admin/internal/pkg/searchquery"
 	"admin/internal/presentation/http/response"
@@ -22,7 +21,7 @@ func ValidateRequest(searchRequest string, columns []domainsearch.ColumnMeta) er
 	smiles := make(map[string]bool, len(columns))
 	for _, col := range columns {
 		allowed[col.Column] = true
-		smiles[col.Column], _ = appcreate.HasColumnTypeToken(col.Type, "smiles")
+		smiles[col.Column] = col.Smiles
 	}
 	if err := expr.ValidateColumns(allowed); err != nil {
 		return &response.UserError{E: err}
@@ -36,15 +35,9 @@ func ValidateRequest(searchRequest string, columns []domainsearch.ColumnMeta) er
 func VisibleColumns(columns []domainsearch.ColumnMeta) []string {
 	var selected []string
 	for _, col := range columns {
-		hidden, err := appcreate.HasColumnTypeToken(col.Type, "invisible")
-		if err == nil && !hidden {
+		if !col.Hidden {
 			selected = append(selected, col.Column)
 		}
 	}
 	return selected
-}
-
-func IsTypesEqual(oldType, newType string) bool {
-	equal, err := appcreate.ColumnTypesEquivalent(oldType, newType)
-	return err == nil && equal
 }

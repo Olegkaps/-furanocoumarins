@@ -102,12 +102,12 @@ func TestMetadataVersionIntegrationConcurrentSaveAndBackfill(t *testing.T) {
 		require.NoError(t, e)
 	})
 	doc := metadataFixture()
+	legacyRows := map[string][][]string{
+		"main":           {{"main", "speciesid", "external[classification]", "", ""}},
+		"classification": {{"classification", "speciesid", "primary", "", ""}, {"classification", "tags", "set search", "", ""}},
+	}
 	for _, sheet := range doc.Sheets {
-		var rows [][]string
-		for _, c := range sheet.Columns {
-			rows = append(rows, []string{sheet.Name, c.Name, c.LegacyType(), c.Description, c.Label})
-		}
-		raw, e := json.Marshal(rows)
+		raw, e := json.Marshal(legacyRows[sheet.Name])
 		require.NoError(t, e)
 		_, e = db.Exec(`INSERT INTO `+q+` VALUES($1,$2,$3)`, sheet.Name, pq.Array(sheet.SourceSheets), string(raw))
 		require.NoError(t, e)

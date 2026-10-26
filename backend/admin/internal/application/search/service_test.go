@@ -62,7 +62,7 @@ func TestServiceGetMetadataPositive(t *testing.T) {
 	ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	reader := &stubReader{
 		metadata: &domainsearch.MetadataResponse{
-			Metadata:       []domainsearch.ColumnMeta{{Column: "name", Type: "text"}},
+			Metadata:       []domainsearch.ColumnMeta{{Column: "name", DataType: "text"}},
 			TableTimestamp: ts,
 		},
 	}
@@ -79,7 +79,7 @@ func TestServiceSearchPositive(t *testing.T) {
 		version: domainsearch.TableVersion{Timestamp: ts, Version: "v2", TableData: "chemdb.data"},
 		metadata: &domainsearch.MetadataResponse{
 			Metadata: []domainsearch.ColumnMeta{
-				{Column: "name", Type: "text search"},
+				{Column: "name", DataType: "text"},
 			},
 			TableTimestamp: ts,
 		},
@@ -95,7 +95,7 @@ func TestServiceSearchPositive(t *testing.T) {
 func TestServiceSearchNegativeInvalidQuery(t *testing.T) {
 	reader := &stubReader{
 		metadata: &domainsearch.MetadataResponse{
-			Metadata: []domainsearch.ColumnMeta{{Column: "name", Type: "text"}},
+			Metadata: []domainsearch.ColumnMeta{{Column: "name", DataType: "text"}},
 		},
 	}
 	svc := appsearch.NewService(reader, nil)
@@ -125,7 +125,7 @@ func TestServiceRefreshActiveTableVersionPropagatesError(t *testing.T) {
 
 func TestServiceSearchPropagatesReaderErrors(t *testing.T) {
 	validMetadata := &domainsearch.MetadataResponse{
-		Metadata: []domainsearch.ColumnMeta{{Column: "name", Type: "text search"}},
+		Metadata: []domainsearch.ColumnMeta{{Column: "name", DataType: "text"}},
 	}
 	for _, test := range []struct {
 		name   string
@@ -144,7 +144,7 @@ func TestServiceSearchPropagatesReaderErrors(t *testing.T) {
 
 func TestServiceSearchRejectsMetadataWithoutVisibleColumns(t *testing.T) {
 	reader := &stubReader{metadata: &domainsearch.MetadataResponse{
-		Metadata: []domainsearch.ColumnMeta{{Column: "secret", Type: "invisible text"}},
+		Metadata: []domainsearch.ColumnMeta{{Column: "secret", DataType: "text", Hidden: true}},
 	}}
 	_, err := appsearch.NewService(reader, nil).Search(nil, "secret = 'alice'")
 	require.EqualError(t, err, "no visible columns found in table metadata")
@@ -154,8 +154,8 @@ func TestServiceSearchIncludesHiddenEntityCountKey(t *testing.T) {
 	reader := &stubReader{
 		version: domainsearch.TableVersion{TableData: "chemdb.data"},
 		metadata: &domainsearch.MetadataResponse{Metadata: []domainsearch.ColumnMeta{
-			{Column: "species", Type: "text search"},
-			{Column: "chemical_id", Type: "invisible text", EntityCountKey: "chemical"},
+			{Column: "species", DataType: "text"},
+			{Column: "chemical_id", DataType: "text", Hidden: true, EntityCountKey: "chemical"},
 		}},
 		searchData: []map[string]any{{"species": "Angelica", "chemical_id": "c-1"}},
 	}
@@ -171,7 +171,7 @@ func TestServiceSearchUsesMetadataDatasetVersion(t *testing.T) {
 	reader := &stubReader{
 		version: domainsearch.TableVersion{Timestamp: oldVersion.Timestamp.Add(time.Second), Version: "v2", TableData: "chemdb.new"},
 		metadata: &domainsearch.MetadataResponse{
-			Metadata:     []domainsearch.ColumnMeta{{Column: "name", Type: "text search"}},
+			Metadata:     []domainsearch.ColumnMeta{{Column: "name", DataType: "text"}},
 			TableVersion: oldVersion,
 		},
 		searchData: []map[string]any{{"name": "old dataset row"}},

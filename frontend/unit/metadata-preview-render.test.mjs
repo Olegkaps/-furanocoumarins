@@ -14,17 +14,35 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom",
   esbuild: { jsx: "automatic" },
   plugins: [{ name: "metadata-order-controls-fixture", transform(code, id) {
-    if (id.endsWith("/Admin/MetadataPreview.tsx")) return `${code}\nexport { ColumnOrderControls, ReorderColumnsContext, ColumnDragContext };`;
+    if (id.endsWith("/Admin/MetadataPreview.tsx")) return `${code}\nexport { ColumnOrderControls, ReorderColumnsContext, ColumnDragContext, draftSuggestions };`;
   } }],
 });
 after(() => server.close());
 const preview = await server.ssrLoadModule("/src/Admin/MetadataPreview.tsx");
 const searchApp = await server.ssrLoadModule("/src/SearchApp/SearchApp.tsx");
-const { inspectComparePayloads } = await server.ssrLoadModule("/src/shared/schemaGuard.ts");
+const { inspectComparePayloads, inspectSearchPayload } = await server.ssrLoadModule("/src/shared/schemaGuard.ts");
 
 const view = (apply = false, order = 1) => ({ apply, order });
+test("search payloads require physical data types and preserve structured semantics", () => {
+  const metadata = [{ column: "species", data_type: "text", domain: "species", classification: { level: 0, tag: "original" } }];
+  assert.equal(inspectSearchPayload({ metadata, data: [{ species: "archangelica" }] }), null);
+  for (const data_type of [undefined, "SMILES", "text search"]) {
+    assert.match(inspectSearchPayload({ metadata: [{ ...metadata[0], data_type }], data: [] }), /data type/);
+  }
+  const response = { timestamp: "dataset-1", metadata };
+  for (const change of [
+    { data_type: "set" }, { primary_key: true }, { domain: "chemical" },
+    { reference: true }, { smiles: true }, { list_name: true },
+    { classification: { level: 1, tag: "original" } },
+    { classification: { level: 0, tag: "accepted" } },
+    { link_template: "/species/%s" }, { default_column: "accepted_species" },
+  ]) {
+    assert.match(inspectComparePayloads([response, { ...response, metadata: [{ ...metadata[0], ...change }] }]), /different metadata schemas/);
+  }
+});
+
 test("comparison guards reject different view settings with unchanged physical types", () => {
-  const metadata = [{ column: "species", type: "specie search", search: view(true, 1) }];
+  const metadata = [{ column: "species", data_type: "text", domain: "species", search: view(true, 1) }];
   const response = { timestamp: "dataset-1", metadata };
   assert.equal(inspectComparePayloads([response, structuredClone(response)]), null);
   assert.match(inspectComparePayloads([response, { ...response, metadata: [{ ...metadata[0], search: view(true, 2) }] }]), /different metadata schemas/);
@@ -79,12 +97,12 @@ test("search preview renders the public search form with safe local examples", (
 
 test("the live search catalog keeps reference types and places them in Publications", () => {
   const catalog = searchApp.searchableMetadataColumns([
-    { column: "title", type: "search publication", search: view(true) },
-    { column: "reference_id", type: "table_0 ref[]", search: view(true) },
-    { column: "hidden_note", type: "table_1", search: view(false) },
+    { column: "title", data_type: "text", domain: "publication", search: view(true) },
+    { column: "reference_id", data_type: "set", domain: "publication", reference: true, search: view(true) },
+    { column: "hidden_note", data_type: "text", search: view(false) },
   ]);
-  assert.deepEqual(catalog.map(column => [column.column, column.type]), [
-    ["title", "search publication"], ["reference_id", "table_0 ref[]"],
+  assert.deepEqual(catalog.map(column => [column.column, column.data_type, column.domain, column.reference]), [
+    ["title", "text", "publication", undefined], ["reference_id", "set", "publication", true],
   ]);
   const html = renderToStaticMarkup(createElement(preview.SearchPreview, { columns: [column("reference_id", { sheet: "main", reference: true, search: view(true), example: "paper-1" })] }));
   assert.match(html, /Publications/);
@@ -111,14 +129,14 @@ test("general draft search fields retain the public Other columns group", () => 
 
 test("live search preserves explicit interleaved taxonomy order and source ties", () => {
   const catalog = searchApp.searchableMetadataColumns([
-    { column: "family", type: "specie clas[4]", ...column("family", { search: view(true, 3) }) },
-    { column: "plain", type: "specie", ...column("plain", { search: view(true, 2) }) },
-    { column: "genus", type: "specie clas[1]", ...column("genus", { search: view(true, 1) }) },
-    { column: "species", type: "specie clas[0]", ...column("species", { search: view(true, 2), hidden: false }) },
-    { column: "hidden", type: "search specie", ...column("hidden", { search: view(true, 1), hidden: true }) },
-    { column: "disabled", type: "search specie", ...column("disabled") },
-    { column: "structure", type: "SMILES", ...column("structure") },
-    { column: "hidden_structure", type: "SMILES", ...column("hidden_structure", { hidden: true }) },
+    { column: "family", data_type: "text", domain: "species", classification: { level: 4 }, ...column("family", { search: view(true, 3) }) },
+    { column: "plain", data_type: "text", domain: "species", ...column("plain", { search: view(true, 2) }) },
+    { column: "genus", data_type: "text", domain: "species", classification: { level: 1 }, ...column("genus", { search: view(true, 1) }) },
+    { column: "species", data_type: "text", domain: "species", classification: { level: 0 }, ...column("species", { search: view(true, 2), hidden: false }) },
+    { column: "hidden", data_type: "text", domain: "species", ...column("hidden", { search: view(true, 1), hidden: true }) },
+    { column: "disabled", data_type: "text", domain: "species", ...column("disabled") },
+    { column: "structure", data_type: "text", domain: "chemical", smiles: true, ...column("structure") },
+    { column: "hidden_structure", data_type: "text", domain: "chemical", smiles: true, ...column("hidden_structure", { hidden: true }) },
   ]);
   assert.deepEqual(catalog.map(item => item.column), ["genus", "structure", "plain", "species", "family"]);
 });
@@ -133,6 +151,43 @@ test("search preview supports the public generated genus and species control", (
   const html = renderToStaticMarkup(createElement(preview.default, { document: draft, onEditColumn() {} }));
   assert.match(html, /aria-label="Species rank \+ Genus"/);
   assert.doesNotMatch(html, /Edit undefined\./);
+});
+
+test("configured preview renders only enabled generated tags while keeping physical columns disabled", () => {
+  const draft = structuredClone(document);
+  draft.generated_search_columns = [{ classification_tag: "powo", search: view(true, 1) }];
+  draft.sheets[2].columns.push(...["powo", "pimenov"].flatMap(tag => [
+    column(`genus_${tag}`, { classification: { level: 1, tag }, example: "Heracleum" }),
+    column(`species_${tag}`, { classification: { level: 0, tag }, example: "sphondylium" }),
+  ]));
+  let html = renderToStaticMarkup(createElement(preview.default, { document: draft }));
+  assert.match(html, /aria-label="genus \+ species \(powo\)"/);
+  assert.doesNotMatch(html, /aria-label="(?:genus_powo|species_powo|genus \+ species \(pimenov\))"/);
+  assert.doesNotMatch(html, /Generated from genus|generated-classification|unified-search__generated-note/);
+  draft.generated_search_columns = [];
+  html = renderToStaticMarkup(createElement(preview.default, { document: draft }));
+  assert.doesNotMatch(html, /aria-label="genus \+ species/);
+});
+
+test("generated preview suggestions use same-tag local examples and physical query conditions", async () => {
+  const physical = [
+    column("genus_powo", { classification: { level: 1, tag: "powo" }, example: "Heracleum" }),
+    column("species_powo", { classification: { level: 0, tag: "powo" }, example: "sphondylium" }),
+    column("genus_other", { classification: { level: 1, tag: "other" }, example: "Angelica" }),
+  ];
+  const generated = { column: "__classification_name_706f776f", genus_column: "genus_powo", species_column: "species_powo", show_name: "genus + species (powo)", search: view(true) };
+  const suggestions = preview.draftSuggestions(physical, "Herac", [generated]);
+  assert.deepEqual(suggestions.map(suggestion => suggestion.value), ["Heracleum sphondylium"]);
+  const { classificationSelection } = await server.ssrLoadModule("/src/SearchApp/classificationAutocomplete.ts");
+  assert.equal(classificationSelection(suggestions[0].conditions, physical.map(c => ({ ...c, column: c.name, data_type: "text", domain: "species" })), generated), "(genus_powo = 'Heracleum' AND species_powo = 'sphondylium')");
+  assert.deepEqual(preview.draftSuggestions(physical, "Angelica", [generated]), []);
+  physical[0].example = " heracleum ";
+  physical[1].example = " Heracleum sphondylium ";
+  const fullName = preview.draftSuggestions(physical, "Herac", [generated]);
+  assert.equal(fullName[0].value, "Heracleum sphondylium");
+  assert.deepEqual(fullName[0].conditions.map(condition => condition.value), [" heracleum ", " Heracleum sphondylium "]);
+  physical[1].example = "HERACLEUM";
+  assert.deepEqual(preview.draftSuggestions(physical, "Herac", [generated]), []);
 });
 
 test("results preview includes both selection states, entities, references and SMILES", () => {
@@ -381,7 +436,7 @@ test("mixed reference and entity search fields reorder within the public form's 
   assert.doesNotMatch(html, /Drag citation/);
   // Exercise the callback passed to the actual public form, using its members.
   const search = renderToStaticMarkup(createElement(searchApp.SearchForm, {
-    metadataColumns: model.search.map(c => ({ ...c, column: c.name, type: `${c.domain === "chemical" ? "chemical" : c.domain === "species" ? "specie" : "publication"}${c.reference ? " ref[]" : ""}${c.smiles ? " SMILES" : ""}` })),
+    metadataColumns: model.search.map(c => ({ ...c, column: c.name })),
     fetchSuggestions: async () => [], onSearch() {},
     columnLabel(c, label, members) {
       if (c.column === "chemical_ref") assert.deepEqual(members.map(member => member.column), ["chemical", "chemical_ref"]);

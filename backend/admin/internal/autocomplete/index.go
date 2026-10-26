@@ -20,18 +20,25 @@ import (
 )
 
 type Condition struct {
-	Column string `json:"column"`
-	Type   string `json:"type"`
-	Value  string `json:"value"`
+	Column   string `json:"column"`
+	DataType string `json:"data_type"`
+	Value    string `json:"value"`
 }
 
 type Suggestion struct {
-	Column     string      `json:"column"`
-	ShowName   string      `json:"show_name"`
-	Value      string      `json:"value"`
-	Type       string      `json:"type"`
-	Group      string      `json:"group"`
-	Conditions []Condition `json:"conditions,omitempty"`
+	Column         string                   `json:"column"`
+	ShowName       string                   `json:"show_name"`
+	Value          string                   `json:"value"`
+	DataType       string                   `json:"data_type"`
+	Search         metadata.Presentation    `json:"search"`
+	Hidden         bool                     `json:"hidden,omitempty"`
+	Smiles         bool                     `json:"smiles,omitempty"`
+	Reference      bool                     `json:"reference,omitempty"`
+	Domain         string                   `json:"domain,omitempty"`
+	ListName       bool                     `json:"list_name,omitempty"`
+	Classification *metadata.Classification `json:"classification,omitempty"`
+	Group          string                   `json:"group"`
+	Conditions     []Condition              `json:"conditions,omitempty"`
 }
 type Entry struct {
 	Suggestion
@@ -74,11 +81,10 @@ func New(ctx context.Context, entries []Entry, columns []string) (*Index, error)
 	}
 	batch := index.NewBatch()
 	for i, e := range entries {
-		c, parseErr := metadata.ColumnFromLegacy([]string{"", e.Column, e.Type, "", ""})
-		if parseErr == nil && c.DataType == "set" {
+		if e.DataType == "set" {
 			out.setColumns[e.Column] = true
 		}
-		if parseErr == nil && (c.Search.Apply || c.Smiles || c.Reference) {
+		if !e.Hidden && (e.Search.Apply || e.Smiles || e.Reference) {
 			out.searchColumns[e.Column] = true
 		}
 		if err := ctx.Err(); err != nil {
@@ -179,13 +185,7 @@ func (i *Index) Structure(ctx context.Context, text string, columns []string, li
 		}
 	}
 	for _, e := range i.entries {
-		smiles := false
-		for _, token := range strings.Fields(e.Type) {
-			if strings.EqualFold(token, "smiles") {
-				smiles = true
-			}
-		}
-		if !smiles || (len(selected) > 0 && !selected[e.Column]) {
+		if !e.Smiles || (len(selected) > 0 && !selected[e.Column]) {
 			continue
 		}
 		if _, ok := groups[e.Column]; !ok {

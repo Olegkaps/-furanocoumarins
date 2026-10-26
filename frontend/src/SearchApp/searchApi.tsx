@@ -4,10 +4,7 @@ import {
   guardSearchPayload,
   reportSchemaSuspicion,
 } from "../shared/schemaGuard";
-import {
-  getMetadataTypeModifier,
-  hasMetadataTypeToken,
-} from "../shared/metadataType";
+import type { RuntimeMetadataColumn } from "../shared/runtimeMetadata";
 
 export async function fetchSearchResult(
   e: React.FormEvent | null,
@@ -45,8 +42,8 @@ export function filterResponse(searchResponse: { [index: string]: any }) {
   try {
     const resultResponse: { [index: string]: any } = { ...searchResponse };
     resultResponse["metadata"] = [];
-    searchResponse["metadata"]?.forEach((meta_item: { [index: string]: any }) => {
-      if (!hasMetadataTypeToken(String(meta_item["type"]), "invisible") || meta_item["entity_count_key"] || hasMetadataTypeToken(String(meta_item["type"]), "keycolumn")) {
+    searchResponse["metadata"]?.forEach((meta_item: RuntimeMetadataColumn) => {
+      if (!meta_item.hidden || meta_item.entity_count_key || meta_item.primary_key) {
         resultResponse["metadata"].push(meta_item);
       }
     });
@@ -54,15 +51,14 @@ export function filterResponse(searchResponse: { [index: string]: any }) {
     resultResponse["data"] = [];
 
     const meta_defaults: { [ind: string]: any } = {};
-    searchResponse["metadata"]?.forEach((meta_item: { [index: string]: any }) => {
-      const columnType = String(meta_item["type"]);
-      const classification = getMetadataTypeModifier(columnType, "clas");
-      if (!classification || hasMetadataTypeToken(columnType, "invisible")) return;
-      const curr_num = classification[0];
+    searchResponse["metadata"]?.forEach((meta_item: RuntimeMetadataColumn) => {
+      const classification = meta_item.classification;
+      if (!classification || meta_item.hidden) return;
+      const curr_num = classification.level;
       if (!(curr_num in meta_defaults)) {
         meta_defaults[curr_num] = { default: "", custom: [] };
       }
-      const curr_tag = classification[1] ?? "default";
+      const curr_tag = classification.tag ?? "default";
       if (curr_tag === "default" || curr_tag === "original") {
         meta_defaults[curr_num]["default"] = meta_item["column"];
       } else {
@@ -70,15 +66,13 @@ export function filterResponse(searchResponse: { [index: string]: any }) {
       }
     });
 
-    searchResponse["metadata"]?.forEach((meta_item: { [index: string]: any }) => {
-      const columnType = String(meta_item["type"]);
-      const defaultModifier = getMetadataTypeModifier(columnType, "default");
-      if (!defaultModifier || hasMetadataTypeToken(columnType, "invisible")) return;
-      const default_col = defaultModifier[0];
+    searchResponse["metadata"]?.forEach((meta_item: RuntimeMetadataColumn) => {
+      const default_col = meta_item.default_column;
+      if (!default_col || meta_item.hidden) return;
       if (!(default_col in meta_defaults)) {
         meta_defaults[default_col] = { default: default_col, custom: [] };
       }
-      meta_defaults[default_col]["custom"].push(meta_item["column"]);
+      meta_defaults[default_col]["custom"].push(meta_item.column);
     });
 
     searchResponse["data"]?.forEach((sourceRow: { [index: string]: string }) => {

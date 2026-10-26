@@ -8,9 +8,9 @@ import (
 
 	"admin/internal/app"
 	appbibtex "admin/internal/application/bibtex"
-	appcreate "admin/internal/application/create"
 	domainmail "admin/internal/domain/mail"
 	"admin/internal/infrastructure/logging"
+	"admin/internal/pkg/metadata"
 	"admin/internal/presentation/http/deps"
 	"admin/internal/presentation/http/response"
 )
@@ -98,11 +98,11 @@ func (h *Handler) UpdateFile(c *fiber.Ctx) error {
 	timestamp := activeTable.Timestamp.Format("2006-01-02 15:04:05.00000 -07:00 MST")
 	var refColumn string
 	for _, col := range columns {
-		isReference, parseErr := appcreate.HasColumnTypeToken(col.Type, "ref[]")
+		definition, parseErr := metadata.DecodeColumn(col.Type)
 		if parseErr != nil {
 			return response.RespErr(c, fmt.Errorf("invalid stored column metadata for %q: %w", col.Column, parseErr))
 		}
-		if isReference {
+		if definition.Reference {
 			refColumn = col.Column
 			break
 		}

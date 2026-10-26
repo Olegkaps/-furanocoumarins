@@ -1,6 +1,7 @@
 package autocomplete
 
 import (
+	"admin/internal/pkg/metadata"
 	"context"
 	"fmt"
 	"github.com/stretchr/testify/require"
@@ -97,11 +98,11 @@ func TestConcurrentWarmSearchAndCancelledBuild(t *testing.T) {
 
 func TestHomeSearchScopeHonorsMetadataFlags(t *testing.T) {
 	entries := []Entry{
-		{Suggestion: Suggestion{Column: "enabled", Type: "text search", Value: "value"}},
-		{Suggestion: Suggestion{Column: "hidden", Type: "text", Value: "value"}},
-		{Suggestion: Suggestion{Column: "fake", Type: "set[search smiles]", Value: "value"}},
-		{Suggestion: Suggestion{Column: "structure", Type: "SMILES", Value: "CC"}},
-		{Suggestion: Suggestion{Column: "reference", Type: "ref[]", Value: "paper-1"}},
+		{Suggestion: Suggestion{Column: "enabled", DataType: "text", Search: metadata.Presentation{Apply: true}, Value: "value"}},
+		{Suggestion: Suggestion{Column: "hidden", DataType: "text", Value: "value"}},
+		{Suggestion: Suggestion{Column: "fake", DataType: "set", ShowName: "search smiles", Value: "value"}},
+		{Suggestion: Suggestion{Column: "structure", DataType: "text", Smiles: true, Value: "CC"}},
+		{Suggestion: Suggestion{Column: "reference", DataType: "set", Reference: true, Value: "paper-1"}},
 	}
 	idx, err := New(context.Background(), entries, []string{"enabled", "hidden", "fake", "structure", "reference"})
 	require.NoError(t, err)

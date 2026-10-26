@@ -4,8 +4,8 @@ import { Navigate } from "react-router-dom";
 import "./MetadataEditor.css";
 import MetadataPreview from "./MetadataPreview";
 import MetadataJsonEditor from "./MetadataJsonEditor";
-import { columnDomain, copyCommonColumn, reorderPreviewColumns } from "./metadataPreviewModel";
-import type { MetadataColumn as Column, MetadataSheet as Sheet, MetadataDocument as Document, PreviewColumn } from "./metadataPreviewModel";
+import { buildMetadataPreview, columnDomain, copyCommonColumn, generatedSearchOptions, reorderPreviewColumns } from "./metadataPreviewModel";
+import type { MetadataColumn as Column, MetadataSheet as Sheet, MetadataDocument as Document, PreviewColumn, GeneratedSearchSetting } from "./metadataPreviewModel";
 import { defaultMetadataViews, metadataViews, type MetadataView } from "../shared/metadataViews";
 type Version = { version: number; document: Document; created_at: string; created_by: string; provenance: string; published: boolean };
 
@@ -22,6 +22,29 @@ const blankDocument: Document = { schema_version: 2, importable: true, sheets: [
 const format = (value: unknown) => JSON.stringify(value, null, 2);
 const headers = () => ({ Authorization: `Bearer ${getToken()}` });
 const editableCopy = (document: Document): Document => ({ ...document, schema_version: 2, sheets: document.sheets.map(sheet => ({ ...sheet, columns: sheet.columns.map(column => ({ ...column, example: column.example ?? null })) })) });
+export function GeneratedSearchFields({ document, columns, onChange }: { document: Document; columns: Column[]; onChange: (document: Document) => void }) {
+  const options = generatedSearchOptions(columns);
+  const settings = document.generated_search_columns ?? options.map((option, index) => ({
+    classification_tag: option.classification_tag,
+    search: { apply: [option.genus_column, option.species_column].every(name => columns.find(column => column.name === name)?.search.apply), order: Math.max(0, ...columns.map(column => column.search.order)) + index + 1 },
+  }));
+  const settingFor = (tag: string) => settings.find(setting => (["default", "original"].includes(setting.classification_tag) ? "" : setting.classification_tag) === tag);
+  const change = (tag: string, search: { apply: boolean; order: number }) => onChange({ ...document,
+    generated_search_columns: [...settings.filter(setting => setting !== settingFor(tag)), { ...settingFor(tag), classification_tag: tag, search }],
+  });
+  return <fieldset className="metadata-generated-fields"><legend>Generated search fields</legend>
+    {!options.length && <p>Add one genus (rank 1) and species (rank 0) column with the same classification tag to make a combined field available.</p>}
+    {options.map(option => {
+      const setting = settingFor(option.classification_tag);
+      const search = setting?.search ?? { apply: false, order: Math.max(0, ...columns.map(column => column.search.order), ...settings.map(setting => setting.search.order)) + 1 };
+      return <div className="metadata-toolbar" key={option.classification_tag}>
+        <label><input type="checkbox" checked={search.apply} onChange={event => change(option.classification_tag, { ...search, apply: event.target.checked })} />{option.show_name}</label>
+        {search.apply && <label>Search order <input type="number" min={1} value={search.order} onChange={event => change(option.classification_tag, { ...search, order: Number(event.target.value) })} /></label>}
+      </div>;
+    })}
+  </fieldset>;
+}
+
 function errorMessage(error: unknown): string {
   const response = (error as { response?: { status?: number; data?: { error?: string } } }).response;
   if (response?.status === 409) return "Another admin published a version. Your draft is preserved. Refresh the latest version, review the changes, then save again.";
@@ -31,7 +54,9 @@ function errorMessage(error: unknown): string {
 // This is a renderability check, not a replacement for server-side semantic validation.
 function parseDraft(raw: string): Document {
   const doc = JSON.parse(raw);
-  if (!doc || ![1, 2].includes(doc.schema_version) || typeof doc.importable !== "boolean" || !Array.isArray(doc.sheets) || !doc.sheets.every((s: Sheet) =>
+  if (!doc || ![1, 2].includes(doc.schema_version) || typeof doc.importable !== "boolean" ||
+    (doc.generated_search_columns != null && (!Array.isArray(doc.generated_search_columns) || !doc.generated_search_columns.every((entry: GeneratedSearchSetting) => entry && typeof entry.classification_tag === "string" && entry.search && typeof entry.search.apply === "boolean" && typeof entry.search.order === "number" && (entry.label === undefined || typeof entry.label === "string")))) ||
+    !Array.isArray(doc.sheets) || !doc.sheets.every((s: Sheet) =>
     s && typeof s.name === "string" && (s.count_column === undefined || typeof s.count_column === "string") && Array.isArray(s.source_sheets) && s.source_sheets.every(v => typeof v === "string") &&
     Array.isArray(s.columns) && s.columns.every(c => c && typeof c.name === "string" && ["text", "set"].includes(c.data_type) &&
       (["label", "description", "external_sheet", "default_column", "domain", "link_template"] as const).every(key => c[key] === undefined || typeof c[key] === "string") &&
@@ -215,6 +240,7 @@ export default function MetadataEditor() {
     {resolved && <JoinSummary document={resolved} />}
     {doc?.importable === false && <p role="alert">This historical snapshot is incomplete and cannot be used for imports. Its original declarations are retained in JSON. Supply the worksheet mappings and column definitions, then set importable to true before publishing.</p>}
     {mode === "json" ? <MetadataJsonEditor value={raw} enabled={editorOpen && !busy} onChange={value => { setRaw(value); setDirty(true); }} /> : doc && <div>
+      <GeneratedSearchFields document={doc} columns={buildMetadataPreview(resolved ?? doc).columns} onChange={update} />
       {doc.sheets.map((sheet, si) => <details className="metadata-sheet" key={si} open={doc.sheets.length === 1 ? true : undefined}>
         <summary>{sheet.name || "Unnamed sheets group"} <span>· {sheet.columns.length} columns · {sheet.source_sheets.join(", ")}</span></summary>
         <div className="metadata-fields">

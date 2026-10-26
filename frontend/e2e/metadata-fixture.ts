@@ -1,4 +1,4 @@
-// Explicit presentation settings for mocked API columns; type remains semantic.
+// Explicit presentation settings for mocked API columns.
 export function columnViews({ search = false, results = false, order = 1 } = {}) {
   return {
     search: { apply: search, order },

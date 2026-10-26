@@ -290,7 +290,7 @@ func sourceCatalogQuery(ctx context.Context, db catalogQuerier, table *Table, ki
 		}
 		definitions := presentationColumns(document, virtual)
 		for i := range columns {
-			applyColumnPresentation(&columns[i], definitions, i+1)
+			applyColumnPresentation(&columns[i], definitions)
 		}
 	}
 	if !containsCatalogColumn(columns, primary) {
@@ -331,10 +331,7 @@ func (s *Store) pgPublicationCatalog(ctx context.Context, after, before string, 
 	}
 	page := catalogPage("publications", pageSize, after, before, "article_id", items)
 	page.PrimaryColumn = "article_id"
-	page.Columns = []CatalogColumn{{Column: "article_id", Name: "Reference"}, {Column: "bibtex_text", Name: "Publication", Type: "bibtex"}}
-	for i := range page.Columns {
-		applyColumnPresentation(&page.Columns[i], nil, i+1)
-	}
+	page.Columns = []CatalogColumn{{Column: "article_id", Name: "Reference", DataType: "text", PrimaryKey: true}, {Column: "bibtex_text", Name: "Publication", DataType: "text"}}
 	return page, nil
 }
 
@@ -398,23 +395,17 @@ func decodeCatalogCursor(cursor string) (string, error) {
 }
 
 func parseCatalogColumns(raw string) ([]CatalogColumn, error) {
-	var definitions [][]string
-	if err := json.Unmarshal([]byte(raw), &definitions); err != nil {
+	definitions, err := metadata.DecodeColumns([]byte(raw))
+	if err != nil {
 		return nil, fmt.Errorf("decode source columns: %w", err)
 	}
 	columns := make([]CatalogColumn, 0, len(definitions))
 	for _, definition := range definitions {
-		if len(definition) < 3 {
-			return nil, fmt.Errorf("invalid source column definition")
+		column := CatalogColumn{Column: definition.Name, Name: definition.Name, Description: definition.Description}
+		if definition.Label != "" {
+			column.Name = definition.Label
 		}
-		column := CatalogColumn{Column: definition[1], Name: definition[1], Type: definition[2]}
-		if len(definition) > 3 {
-			column.Description = definition[3]
-		}
-		if len(definition) > 4 && definition[4] != "" {
-			column.Name = definition[4]
-		}
-		applyColumnPresentation(&column, nil, len(columns)+1)
+		applyColumnDefinition(&column, definition)
 		columns = append(columns, column)
 	}
 	return columns, nil

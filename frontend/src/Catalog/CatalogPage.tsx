@@ -59,7 +59,7 @@ function columnValue(columns: CatalogColumn[], item: Record<string, unknown>, ma
 
 function SourceCard({ kind, columns, primaryColumn, item }: { kind: CatalogKind; columns: CatalogColumn[]; primaryColumn: string; item: Record<string, unknown> }) {
   const title = recordTitle(kind, columns, item);
-  const smiles = columnValue(columns, item, (column) => !column.hidden && (/(?:^|\s)SMILES(?:\s|$)/i.test(column.type) || column.column.toLowerCase() === "smiles"));
+  const smiles = columnValue(columns, item, (column) => !column.hidden && !!column.smiles);
   const id = textValue(item[primaryColumn]);
   const destination = id ? kind === "chemicals" ? chemicalPagePath(id) : speciesPagePath(id) : undefined;
   return <article className="catalog-card">

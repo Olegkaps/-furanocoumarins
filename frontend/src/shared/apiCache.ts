@@ -412,7 +412,7 @@ function isNonEmptyArticle(data: unknown): boolean {
  * Persists in IndexedDB (localStorage only mirrors small entries).
  */
 export async function cachedSearch(query: string): Promise<AxiosResponse> {
-  const cacheKey = `entity-groups-v1:${query}`;
+  const cacheKey = `structured-metadata-v1:${query}`;
   const id = entryId("s", cacheKey);
   const hit = await readEntry(id, cacheKey);
   if (hit != null) {
@@ -451,7 +451,7 @@ export async function cachedGet(
   }
 
   const kind = isMeta ? "metadata" : "article";
-  const logicalKey = isMeta ? "metadata" : path;
+  const logicalKey = isMeta ? "structured-metadata-v1" : path;
   const id = entryId(kind, logicalKey);
   const hit = await readEntry(id, logicalKey);
   if (hit != null) {

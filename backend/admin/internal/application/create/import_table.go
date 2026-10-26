@@ -1,8 +1,8 @@
 package create
 
 import (
+	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -11,7 +11,6 @@ import (
 	"github.com/xuri/excelize/v2"
 
 	appbibtex "admin/internal/application/bibtex"
-	"admin/internal/application/create/excel"
 	"admin/internal/infrastructure/logging"
 	"admin/internal/infrastructure/persistence"
 	"admin/internal/infrastructure/persistence/cassandra"
@@ -23,231 +22,102 @@ type importerStore interface {
 	WithImporter(fn func(cassandra.TableImporter) error) error
 }
 
-func ImportTable(
-	store importerStore,
-	tableFile *excelize.File,
-	metaListName, fileName string,
-	log logging.Logger,
-) (string, error) {
-	log.Info("import started: table=%s meta=%s", fileName, metaListName)
-
-	var message string
-	err := store.WithImporter(func(imp cassandra.TableImporter) error {
-		var runErr error
-		message, runErr = importTable(imp, tableFile, metaListName, fileName, log)
-		return runErr
-	})
-	if err != nil {
-		log.Error("import failed: table=%s err=%s", fileName, err)
-		return message, err
-	}
-	log.Info("import finished: table=%s result=%s", fileName, message)
-	return message, err
-}
-
-func importTable(
-	imp cassandra.TableImporter,
-	TableFile *excelize.File,
-	MetaListName, FileName string,
-	log logging.Logger,
-) (string, error) {
-	// read data
-	meta_columns := []string{"sheet", "column", "type", "description", "show_name"}
-	meta_result, err := excel.ReadXLSXToMap(TableFile, MetaListName, meta_columns, "")
-	if err != nil {
-		return "", err
-	}
-	log.Info("read meta sheet %q: %d rows", MetaListName, len(meta_result))
-	return importRows(imp, TableFile, FileName, meta_result, nil, log)
-}
-
 // ImportTableWithMetadata consumes the immutable definition captured at HTTP
 // admission. Later metadata saves cannot affect an already accepted workbook.
 func ImportTableWithMetadata(store importerStore, file *excelize.File, document metadata.Document, version int64, name string, log logging.Logger) (string, error) {
-	rows, err := document.Rows()
-	if err != nil {
+	if err := document.Validate(); err != nil {
 		return "", err
 	}
 	if version <= 0 {
 		return "", fmt.Errorf("metadata version is required")
 	}
 	var message string
+	document, err := document.ResolveJoins()
+	if err != nil {
+		return "", err
+	}
 	err = store.WithImporter(func(imp cassandra.TableImporter) error {
 		var e error
-		message, e = importRows(imp, file, name, rows, &version, log)
+		message, e = importDocument(imp, file, name, document, version, log)
 		return e
 	})
 	return message, err
 }
 
-func importRows(imp cassandra.TableImporter, TableFile *excelize.File, FileName string, meta_result map[string][]string, metadataVersion *int64, log logging.Logger) (string, error) {
-	table := &cassandra.Table{Name: FileName, Version: settings.BackVersion, MetadataVersion: metadataVersion}
-	var err error
-	// Only sheets contributing to the joined search view share public column
-	// metadata. Independent originals may
-	// legitimately reuse a column name with another definition.
-	publicSheets := map[string]bool{"main": true}
-	for changed := true; changed; {
-		changed = false
-		for _, row := range meta_result {
-			if strings.HasPrefix(row[0], "__") || !publicSheets[row[0]] {
+func importDocument(imp cassandra.TableImporter, file *excelize.File, name string, document metadata.Document, version int64, log logging.Logger) (string, error) {
+	document = document.NormalizePresentation()
+	sheets := map[string]*VirtualSheet{}
+	for _, definition := range document.Sheets {
+		sheet := NewVirtualSheet()
+		sheet.RealSheetNames = definition.SourceSheets
+		sheet.Definitions = definition.Columns
+		for _, column := range definition.Columns {
+			sheet.ColumnNames = append(sheet.ColumnNames, column.Name)
+			if column.PrimaryKey {
+				sheet.KeyColumn = column.Name
+			}
+		}
+		if err := sheet.ReadFile(file); err != nil {
+			return "", err
+		}
+		if err := sheet.Postprocess(); err != nil {
+			return "", err
+		}
+		sheets[definition.Name] = sheet
+	}
+	public := map[string]bool{}
+	var visit func(string)
+	visit = func(name string) {
+		if public[name] {
+			return
+		}
+		public[name] = true
+		for _, column := range sheets[name].Definitions {
+			if column.ExternalSheet != "" {
+				visit(column.ExternalSheet)
+			}
+		}
+	}
+	visit("main")
+	var rows [][]any
+	var searchColumns []string
+	var reference string
+	seen := map[string]bool{}
+	for _, sheet := range document.Sheets {
+		if !public[sheet.Name] {
+			continue
+		}
+		for _, column := range sheet.Columns {
+			if column.Search.Apply && column.ExternalSheet == "" {
+				searchColumns = append(searchColumns, column.Name)
+			}
+			if seen[column.Name] {
 				continue
 			}
-			parsed, err := parseColumnType(row[2])
+			seen[column.Name] = true
+			if sheet.Name == "structures" || column.ExternalSheet == "structures" {
+				column.Domain = "chemical"
+			} else if sheet.Name == "classification" || column.ExternalSheet == "classification" {
+				column.Domain = "species"
+			} else if sheet.Name == "publication" || sheet.Name == "publications" || column.ExternalSheet == "publication" || column.ExternalSheet == "publications" {
+				column.Domain = "publication"
+			}
+			column.SetChoices, column.LegacyFlags, column.Example = nil, nil, nil
+			definition, err := json.Marshal(column)
 			if err != nil {
-				return "", fmt.Errorf("preflight column %q: %w", row[1], err)
+				return "", err
 			}
-			if parsed.hasExternal && !publicSheets[parsed.external] {
-				publicSheets[parsed.external] = true
-				changed = true
+			rows = append(rows, []any{sheet.Name, column.Name, string(definition), column.Description, column.Label})
+			if column.Reference {
+				reference = column.Name
 			}
 		}
 	}
+	return importPrepared(imp, &cassandra.Table{Name: name, Version: settings.BackVersion, MetadataVersion: &version}, sheets, rows, searchColumns, reference, log)
+}
 
-	// insert meta in db
-
-	var ref_col = ""
-	var meta_data [][]any
-	var meta_keys = make(map[string]string)
-	for _, row := range meta_result {
-		sheet := row[0]
-		column := row[1]
-		c_type := row[2]
-		c_decr := row[3]
-		c_name := row[4]
-		if strings.HasPrefix(sheet, "__") {
-			continue
-		}
-		if err := cassandra.ValidateIdentifier(column); err != nil {
-			return "", fmt.Errorf("preflight column %q: %w", column, err)
-		}
-		parsedType, err := parseColumnType(c_type)
-		if err != nil {
-			return "", fmt.Errorf("preflight column %q: %w", column, err)
-		}
-		if !publicSheets[sheet] {
-			continue
-		}
-
-		externalSheet, hasExternal := parsedType.external, parsedType.hasExternal
-		if (hasExternal && (externalSheet == "structures" || externalSheet == "classification")) ||
-			(sheet == "structures" && parsedType.hasToken("primary")) ||
-			(sheet == "classification" && parsedType.hasToken("primary")) {
-			c_type += " keycolumn"
-		}
-
-		if strings.HasPrefix(sheet, "structures") || externalSheet == "structures" {
-			c_type += " chemical"
-		} else if strings.HasPrefix(sheet, "classification") || externalSheet == "classification" {
-			c_type += " specie"
-		}
-
-		if parsedType.hasToken("ref[]") {
-			ref_col = column
-		}
-
-		if val, exists := meta_keys[column]; exists {
-			c_type_old := strings.Split(val, "\t")[0]
-			c_desr_old := strings.Split(val, "\t")[1]
-
-			isTypesIdentical, compareErr := equalColumnTypes(c_type_old, c_type)
-			if compareErr != nil {
-				return "", fmt.Errorf("preflight column %q: %w", column, compareErr)
-			}
-
-			if c_desr_old != c_decr || !isTypesIdentical {
-				return "", fmt.Errorf("%s", fmt.Sprintf(
-					"column '%s' has different descriptions in different rows:\n",
-					column,
-				)+fmt.Sprintf(
-					" - descriptions:\n\t'%s'\n\t'%s'\n",
-					c_decr, c_desr_old,
-				)+fmt.Sprintf(
-					" - types (may differ only by primary/external):\n\t'%s'\n\t'%s'\n",
-					c_type, c_type_old,
-				))
-			}
-		} else {
-			meta_data = append(meta_data, []any{sheet, column, c_type, c_decr, c_name})
-		}
-
-		meta_keys[column] = c_type + "\t" + c_decr
-	}
-
-	// normally parse meta
-	parsed_meta := make(map[string]*VirtualSheet)
-	seenSheetColumns := make(map[string]map[string]struct{})
-	for _, row := range meta_result {
-		// meta_names := []string{"sheet", "column", "type", "description"}
-		name := row[0]
-
-		if name != "__LIST__" {
-			continue
-		}
-		sheet_name := row[1]
-		v_name := row[2]
-
-		if _, ok := parsed_meta[v_name]; !ok {
-			parsed_meta[v_name] = NewVirtualSheet()
-		}
-		parsed_meta[v_name].RealSheetNames = append(parsed_meta[v_name].RealSheetNames, sheet_name)
-	}
-
-	for _, row := range meta_result {
-		// meta_names := []string{"sheet", "column", "type", "description", "show_name"}
-		name := row[0]
-
-		if name == "__LIST__" {
-			continue
-		}
-
-		if _, ok := parsed_meta[name]; !ok {
-			err = fmt.Errorf("got unknown sheet name '%s'. Did you register this sheet as __LIST__ ?", name)
-			return "", err
-		}
-
-		column_name := row[1]
-		column_type := row[2]
-		parsedType, parseErr := parseColumnType(column_type)
-		if parseErr != nil {
-			return "", fmt.Errorf("preflight column %q: %w", column_name, parseErr)
-		}
-		if _, ok := seenSheetColumns[name]; !ok {
-			seenSheetColumns[name] = make(map[string]struct{})
-		}
-		columnKey := strings.ToLower(column_name)
-		if _, duplicate := seenSheetColumns[name][columnKey]; duplicate {
-			return "", fmt.Errorf("preflight sheet %q has duplicate column identifier %q", name, column_name)
-		}
-		seenSheetColumns[name][columnKey] = struct{}{}
-		parsed_meta[name].ColumnNames = append(parsed_meta[name].ColumnNames, column_name)
-		parsed_meta[name].ColumnTypes = append(parsed_meta[name].ColumnTypes, column_type)
-
-		if parsedType.hasToken("primary") {
-			if parsedType.hasToken("set") {
-				return "", fmt.Errorf("preflight sheet %q: primary column %q must be scalar, not set", name, column_name)
-			}
-			if parsed_meta[name].KeyColumn != "" {
-				return "", fmt.Errorf("preflight sheet %q has more than one primary column", name)
-			}
-			parsed_meta[name].KeyColumn = column_name
-		}
-	}
-
-	for name, v_sheet := range parsed_meta {
-		if v_sheet.KeyColumn == "" && name != "main" {
-			return "", fmt.Errorf("preflight sheet %q has no primary column", name)
-		}
-		err = v_sheet.ReadFile(TableFile)
-		if err != nil {
-			return "", err
-		}
-		err = v_sheet.Postprocess()
-		if err != nil {
-			return "", err
-		}
-		log.Info("parsed virtual sheet %q: rows=%d", name, len(v_sheet.Rows))
-	}
+func importPrepared(imp cassandra.TableImporter, table *cassandra.Table, parsed_meta map[string]*VirtualSheet, meta_data [][]any, searchColumns []string, ref_col string, log logging.Logger) (string, error) {
+	var err error
 
 	// insert species
 	// parsed_meta[classification]
@@ -413,9 +283,6 @@ func importRows(imp cassandra.TableImporter, TableFile *excelize.File, FileName 
 	}
 
 	data_primary_keys := []string{"uuid"}
-	if err := normalizeSetTypes(meta_data); err != nil {
-		return "", err
-	}
 
 	// All workbook metadata and joins are validated before the first Cassandra
 	// mutation. Persistence failures after reserving the table intentionally leave the
@@ -447,32 +314,21 @@ func importRows(imp cassandra.TableImporter, TableFile *excelize.File, FileName 
 		return "", err
 	}
 	log.Info("inserted data rows: count=%d columns=%d", len(joined_data), len(data_columns))
-	if err := saveSourceSheets(imp, table, parsed_meta, meta_result); err != nil {
+	if err := saveSourceSheets(imp, table, parsed_meta); err != nil {
 		return "", err
 	}
 
 	// The PostgreSQL store creates a lower-case B-tree index for text and a
 	// GIN membership index for searchable sets.
-	for _, row := range meta_result {
-		// meta_names := []string{"sheet", "column", "type", "description", "show_name"}
-		if !publicSheets[row[0]] {
-			continue
+	for _, column := range searchColumns {
+		if !slices.ContainsFunc(data_columns, func(def string) bool { return strings.Fields(def)[0] == column }) {
+			continue // searchable source-only columns are absent from the joined view
 		}
-		_type := row[2]
-		parsedType, parseErr := parseColumnType(_type)
-		if parseErr != nil {
-			return "", parseErr
+		err = imp.CreateSASIIndex(table.TableData, column)
+		if err != nil {
+			return "", err
 		}
-		if parsedType.hasToken("search") && !parsedType.hasExternal {
-			if !slices.ContainsFunc(data_columns, func(def string) bool { return strings.Fields(def)[0] == row[1] }) {
-				continue // searchable source-only columns are absent from the joined view
-			}
-			err = imp.CreateSASIIndex(table.TableData, row[1])
-			if err != nil {
-				return "", err
-			}
-			log.Info("created search index on column %q", row[1])
-		}
+		log.Info("created search index on column %q", column)
 	}
 
 	// Complete every reference validation before the final readiness mutation.
@@ -519,55 +375,6 @@ func importRows(imp cassandra.TableImporter, TableFile *excelize.File, FileName 
 		return "", err
 	}
 	return message, nil
-}
-
-// Runtime set values come from stored rows, never a metadata enumeration.
-// Legacy input declarations remain readable, but new dataset metadata is bare.
-func normalizeSetTypes(meta [][]any) error {
-	for _, row := range meta {
-		columnType := row[2].(string)
-		parsed, err := parseColumnType(columnType)
-		if err != nil {
-			return err
-		}
-		if parsed.hasToken("set") {
-			row[2] = columnType[:parsed.setStart] + "set" + columnType[parsed.setEnd:]
-		}
-	}
-	return nil
-}
-
-// equalColumnTypes compares semantic metadata tokens while ignoring the two
-// location-specific modifiers that legitimately differ between a primary key
-// definition and a reference to it. Modifier arguments are never tokenized as
-// ordinary labels (for example external[sunset] does not contain "set").
-func equalColumnTypes(left, right string) (bool, error) {
-	leftType, err := parseColumnType(left)
-	if err != nil {
-		return false, err
-	}
-	rightType, err := parseColumnType(right)
-	if err != nil {
-		return false, err
-	}
-	delete(leftType.tokens, "primary")
-	delete(rightType.tokens, "primary")
-	return maps.Equal(leftType.tokens, rightType.tokens) &&
-		leftType.hasDefaultColumn == rightType.hasDefaultColumn &&
-		leftType.defaultColumn == rightType.defaultColumn &&
-		leftType.hasClassification == rightType.hasClassification &&
-		leftType.classificationLevel == rightType.classificationLevel &&
-		leftType.classificationTag == rightType.classificationTag &&
-		leftType.hasLink == rightType.hasLink &&
-		leftType.linkTemplate == rightType.linkTemplate &&
-		leftType.hasSetChoices == rightType.hasSetChoices &&
-		leftType.setChoices == rightType.setChoices, nil
-}
-
-// ColumnTypesEquivalent compares every supported semantic label and modifier,
-// while allowing the documented primary/external location difference.
-func ColumnTypesEquivalent(left, right string) (bool, error) {
-	return equalColumnTypes(left, right)
 }
 
 func validateUniqueColumnDefinitions(scope string, definitions []string) error {

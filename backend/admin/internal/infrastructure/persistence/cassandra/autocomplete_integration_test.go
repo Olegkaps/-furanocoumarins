@@ -37,7 +37,7 @@ func TestAutocompletePostgresBibliographyInvalidation(t *testing.T) {
 	reserved, err := store.pgReserveTable(table)
 	require.NoError(t, err)
 	require.True(t, reserved)
-	require.NoError(t, store.pgCreateAndBatchInsert(table.TableMeta, []string{"column TEXT", "type TEXT", "description TEXT", "show_name TEXT"}, []string{"column"}, [][]any{{"reference", "set ref[]", "", "Publication"}}))
+	require.NoError(t, store.pgCreateAndBatchInsert(table.TableMeta, []string{"column TEXT", "type TEXT", "description TEXT", "show_name TEXT"}, []string{"column"}, [][]any{{"reference", `{"name":"reference","data_type":"set","reference":true}`, "", "Publication"}}))
 	require.NoError(t, store.pgCreateAndBatchInsert(table.TableData, []string{"id TEXT", "reference SET<TEXT>"}, []string{"id"}, [][]any{{"one", []string{ref}}}))
 	require.NoError(t, store.pgCreateAndBatchInsert(table.TableSpecies, []string{"name TEXT"}, []string{"name"}, nil))
 	_, err = db.Exec(`INSERT INTO chemdb.bibtex(article_id,bibtex_text) VALUES($1,$2)`, ref, "@article{x,title={Phototoxic coumarins},author={Doe}} ")

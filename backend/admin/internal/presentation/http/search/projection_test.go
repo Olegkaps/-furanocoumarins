@@ -17,7 +17,7 @@ import (
 
 func projectionFixture() *domainsearch.SearchResponse {
 	return &domainsearch.SearchResponse{
-		Metadata:       []domainsearch.ColumnMeta{{Column: "names", Type: "text"}, {Column: "pubchemcid", Type: "text"}, {Column: "species", Type: "text"}},
+		Metadata:       []domainsearch.ColumnMeta{{Column: "names", DataType: "text"}, {Column: "pubchemcid", DataType: "text"}, {Column: "species", DataType: "text"}},
 		TableTimestamp: time.Date(2026, 9, 14, 0, 0, 0, 0, time.UTC),
 		Data: []map[string]any{
 			{"pubchemcid": "1", "names": "imperatorin", "species": "a"},

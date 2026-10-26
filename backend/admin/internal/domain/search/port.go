@@ -9,16 +9,24 @@ import (
 
 // ColumnMeta describes a table column exposed to clients.
 type ColumnMeta struct {
-	Column             string                `json:"column" example:"species"`
-	Name               string                `json:"name" example:"Species"`
-	Type               string                `json:"type" example:"text search"`
-	Description        string                `json:"description" example:"Plant species name"`
-	EntityCountKey     string                `json:"entity_count_key,omitempty" example:"species"`
-	Search             metadata.Presentation `json:"search"`
-	ShowInResults      metadata.Presentation `json:"show_in_results"`
-	ShowOnChemicalPage metadata.Presentation `json:"show_on_chemical_page"`
-	ShowOnSpeciesPage  metadata.Presentation `json:"show_on_species_page"`
-	Hidden             bool                  `json:"hidden"`
+	Column             string                   `json:"column" example:"species"`
+	Name               string                   `json:"name" example:"Species"`
+	DataType           string                   `json:"data_type" example:"text"`
+	PrimaryKey         bool                     `json:"primary_key,omitempty"`
+	Domain             string                   `json:"domain,omitempty"`
+	Reference          bool                     `json:"reference,omitempty"`
+	Smiles             bool                     `json:"smiles,omitempty"`
+	ListName           bool                     `json:"list_name,omitempty"`
+	Classification     *metadata.Classification `json:"classification,omitempty"`
+	LinkTemplate       string                   `json:"link_template,omitempty"`
+	DefaultColumn      string                   `json:"default_column,omitempty"`
+	Description        string                   `json:"description" example:"Plant species name"`
+	EntityCountKey     string                   `json:"entity_count_key,omitempty" example:"species"`
+	Search             metadata.Presentation    `json:"search"`
+	ShowInResults      metadata.Presentation    `json:"show_in_results"`
+	ShowOnChemicalPage metadata.Presentation    `json:"show_on_chemical_page"`
+	ShowOnSpeciesPage  metadata.Presentation    `json:"show_on_species_page"`
+	Hidden             bool                     `json:"hidden"`
 }
 
 // TableVersion identifies the currently active table for cache keys.
@@ -30,9 +38,10 @@ type TableVersion struct {
 
 // MetadataResponse is the result of /metadata.
 type MetadataResponse struct {
-	Metadata       []ColumnMeta `json:"metadata"`
-	TableTimestamp time.Time    `json:"timestamp"`
-	TableVersion   TableVersion `json:"-"`
+	Metadata               []ColumnMeta                              `json:"metadata"`
+	GeneratedSearchColumns *[]metadata.ResolvedGeneratedSearchColumn `json:"generated_search_columns,omitempty"`
+	TableTimestamp         time.Time                                 `json:"timestamp"`
+	TableVersion           TableVersion                              `json:"-"`
 }
 
 // SearchResponse is the result of /search.

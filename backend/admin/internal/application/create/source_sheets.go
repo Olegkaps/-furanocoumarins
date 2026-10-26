@@ -10,9 +10,8 @@ import (
 )
 
 // saveSourceSheets preserves every postprocessed virtual sheet before joins,
-// including unreferenced entities. Original workbook declarations are retained
-// separately from the enriched metadata consumed by the search UI.
-func saveSourceSheets(imp cassandra.TableImporter, table *cassandra.Table, sheets map[string]*VirtualSheet, metadata map[string][]string) error {
+// including unreferenced entities, together with their structured definitions.
+func saveSourceSheets(imp cassandra.TableImporter, table *cassandra.Table, sheets map[string]*VirtualSheet) error {
 	indexer, indexedNames := imp.(interface{ CreateCatalogNameIndexes(string) error })
 	names := make([]string, 0, len(sheets))
 	for name := range sheets {
@@ -35,15 +34,7 @@ func saveSourceSheets(imp cassandra.TableImporter, table *cassandra.Table, sheet
 		if name == "classification" {
 			physical = table.TableSpecies
 		}
-		original := [][]string{}
-		for _, column := range sheet.ColumnNames {
-			for _, row := range metadata {
-				if row[0] == name && row[1] == column {
-					original = append(original, row)
-				}
-			}
-		}
-		columns, err := json.Marshal(original)
+		columns, err := json.Marshal(sheet.Definitions)
 		if err != nil {
 			return fmt.Errorf("source metadata %q: %w", name, err)
 		}

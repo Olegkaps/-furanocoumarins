@@ -95,9 +95,9 @@ test("warm prefix lookups do not revisit leaf values", () => {
 });
 
 const metadata = [
-  ...ranks.slice(1).map((column, index) => ({ column, name: column, type: `clas[${2 - index}]` })),
-  { column: "smiles", name: "smiles", type: "SMILES" },
-  { column: "ref", name: "ref", type: "ref[]" },
+  ...ranks.slice(1).map((column, index) => ({ column, name: column, data_type: "text", domain: "species", classification: { level: 2 - index } })),
+  { column: "smiles", name: "smiles", data_type: "text", domain: "chemical", smiles: true },
+  { column: "ref", name: "ref", data_type: "set", domain: "publication", reference: true },
 ];
 const render = (series, params = "count=chemicals&to=0") => renderToStaticMarkup(createElement(
   MemoryRouter, { initialEntries: [`/tree?query=x&${params}`] }, createElement(Tree, {
@@ -126,10 +126,10 @@ test("rendered comparison preserves per-series colors and unique counts across r
 
 test("configured chemical count key uses whole nonblank values instead of SMILES", () => {
   const configuredMetadata = [
-    { column: "family", name: "family", type: "clas[1]" },
-    { column: "species", name: "species", type: "clas[0]" },
-    { column: "smiles", name: "smiles", type: "SMILES" },
-    { column: "chemical_family", name: "Chemical family", type: "invisible", entity_count_key: "chemical" },
+    { column: "family", name: "family", data_type: "text", domain: "species", classification: { level: 1 } },
+    { column: "species", name: "species", data_type: "text", domain: "species", classification: { level: 0 } },
+    { column: "smiles", name: "smiles", data_type: "text", domain: "chemical", smiles: true },
+    { column: "chemical_family", name: "Chemical family", data_type: "text", hidden: true, entity_count_key: "chemical" },
   ];
   const configuredRows = [
     { family: "F", species: "one", smiles: "C", chemical_family: "A,B" },
@@ -149,12 +149,12 @@ test("configured chemical count key uses whole nonblank values instead of SMILES
 
 test("Planar and All switch chemical identities independently of articles and observations, including cached comparisons and minus rows", () => {
   const identityMetadata = [
-    { column: "family", name: "Family", type: "clas[1]" },
-    { column: "species", name: "Species", type: "table_specie keycolumn clas[0]" },
-    { column: "chemical_id", name: "Chemical ID", type: "invisible external[structures] keycolumn" },
-    { column: "planar_id", name: "Planar ID", type: "invisible", entity_count_key: "chemical" },
-    { column: "smiles", name: "SMILES", type: "SMILES" },
-    { column: "ref", name: "Reference", type: "ref[]" },
+    { column: "family", name: "Family", data_type: "text", domain: "species", classification: { level: 1 } },
+    { column: "species", name: "Species", data_type: "text", domain: "species", primary_key: true, classification: { level: 0 } },
+    { column: "chemical_id", name: "Chemical ID", data_type: "text", domain: "chemical", primary_key: true, hidden: true },
+    { column: "planar_id", name: "Planar ID", data_type: "text", hidden: true, entity_count_key: "chemical" },
+    { column: "smiles", name: "SMILES", data_type: "text", domain: "chemical", smiles: true },
+    { column: "ref", name: "Reference", data_type: "set", domain: "publication", reference: true },
   ];
   const identityRows = [
     { family: "F", species: "one", chemical_id: "c1", planar_id: "A", smiles: "C", ref: "r1" },
@@ -194,7 +194,7 @@ test("Planar and All switch chemical identities independently of articles and ob
 test("chemical primary key is the default when no custom count column exists, while legacy responses retain SMILES counting", () => {
   const response = { metadata: [
     ...metadata,
-    { column: "chemical_id", name: "Chemical ID", type: "table_chemical keycolumn" },
+    { column: "chemical_id", name: "Chemical ID", data_type: "text", domain: "chemical", primary_key: true },
   ], data: [
     { family: "F", genus: "G", species: "one", smiles: "C", chemical_id: "c1" },
     { family: "F", genus: "G", species: "two", smiles: "C", chemical_id: "c2" },

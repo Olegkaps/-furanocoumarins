@@ -80,6 +80,8 @@ CREATE OR REPLACE TRIGGER bibtex_autocomplete_changed AFTER INSERT OR UPDATE OR 
 CREATE TABLE IF NOT EXISTS chemdb.pages (name text PRIMARY KEY, url text NOT NULL);
 CREATE TABLE IF NOT EXISTS chemdb.metadata_versions (version bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, document jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), created_by text NOT NULL, provenance text NOT NULL, published boolean NOT NULL DEFAULT false);
 ALTER TABLE chemdb.tables ADD COLUMN IF NOT EXISTS metadata_version bigint REFERENCES chemdb.metadata_versions(version);
+ALTER TABLE chemdb.tables ADD COLUMN IF NOT EXISTS metadata_storage_version integer NOT NULL DEFAULT 0;
+ALTER TABLE chemdb.metadata_versions ADD COLUMN IF NOT EXISTS metadata_storage_version integer NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS chemdb.taxon_availability_snapshots (
  dataset timestamptz NOT NULL REFERENCES chemdb.tables(created_at) ON DELETE CASCADE,
  rank integer NOT NULL,
@@ -608,7 +610,7 @@ func (s *Store) pgCreateAndBatchInsert(table string, defs, keys []string, data [
 	return tx.Commit()
 }
 func (s *Store) pgReserveTable(t *Table) (bool, error) {
-	r, e := s.db.Exec(`INSERT INTO chemdb.tables(created_at,name,version,table_meta,table_data,table_species,is_active,is_ok,metadata_version) VALUES($1,$2,$3,$4,$5,$6,false,false,$7) ON CONFLICT(created_at) DO NOTHING`, t.Timestamp, t.Name, t.Version, t.TableMeta, t.TableData, t.TableSpecies, t.MetadataVersion)
+	r, e := s.db.Exec(`INSERT INTO chemdb.tables(created_at,name,version,table_meta,table_data,table_species,is_active,is_ok,metadata_version,metadata_storage_version) VALUES($1,$2,$3,$4,$5,$6,false,false,$7,1) ON CONFLICT(created_at) DO NOTHING`, t.Timestamp, t.Name, t.Version, t.TableMeta, t.TableData, t.TableSpecies, t.MetadataVersion)
 	if e != nil {
 		return false, e
 	}

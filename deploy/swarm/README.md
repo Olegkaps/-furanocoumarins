@@ -174,6 +174,25 @@ completion and backend startup. This does not fetch Google Sheets or publish
 localhost drafts; incomplete historical definitions still need completion in
 `/admin/metadata` before new imports.
 
+### One-time metadata storage upgrade
+
+Before the first canonical-metadata release, back up PostgreSQL and stop the old
+backend and its imports. Do not run old and new writers concurrently: the old
+release does not participate in the new migration lock. Deploy the matching
+frontend and backend together.
+
+The new backend automatically converts stored metadata during startup, before
+serving requests or preparing indexes. Definitions, runtime column metadata and
+source catalogs are converted in one transaction. Storage-version markers make
+the conversion one-time per artifact, including datasets copied later by the
+offline importer. Scientific rows, metadata version IDs and dataset pins do not
+change. No manual SQL or workbook reimport is needed.
+
+If conversion fails, its data changes and markers roll back; inspect the startup
+error before retrying. Do not resume the old writers after a successful conversion.
+Rolling back to a legacy-format backend requires restoring the corresponding
+database backup; reverting only its image is incompatible with canonical metadata.
+
 {% note alert %}
 
 This Swarm stack does not contain or serve the React frontend. Before deploying

@@ -9,7 +9,6 @@ import { EntityDetailTable } from "../SearchApp/EntityDetailTable";
 import { fetchEntityPageDetails, sourceEntityPageDetails, type MetadataResponse, type SearchResponse, type SourceEntityRecord } from "../SearchApp/entityPageDetails";
 import DataMeta from "../SearchApp/DataMeta";
 import { MoleculePreview } from "../SearchApp/MoleculePreview";
-import { hasMetadataTypeToken } from "../shared/metadataType";
 import "./SubstancePage.css";
 
 type ChemicalFamily = {
@@ -24,8 +23,8 @@ type ChemicalFamily = {
 };
 
 export function ChemicalFamilyPanel({ family }: { family: ChemicalFamily }) {
-  const nameColumn = family.columns.find(column => hasMetadataTypeToken(column.type, "list_name")) ?? family.columns.find(column => column.column === "names" || column.column === "trivial_names");
-  const smilesColumn = family.columns.find(column => !column.hidden && hasMetadataTypeToken(column.type, "SMILES"));
+  const nameColumn = family.columns.find(column => column.list_name) ?? family.columns.find(column => column.column === "names" || column.column === "trivial_names");
+  const smilesColumn = family.columns.find(column => !column.hidden && column.smiles);
   const foundMembers = family.items.filter(member => member.has_observations);
   return <details className="chemical-family">
     <summary title="Records with observations / stored family records">Stereoisomers · Found {foundMembers.length} of {family.items.length}</summary>
@@ -72,7 +71,7 @@ function smilesCanvasId(smiles: string): string {
 }
 
 function sourceSmiles(source: SourceEntityRecord | null): string | null {
-  const column = source?.columns.find(item => !item.hidden && hasMetadataTypeToken(item.type, "SMILES"));
+  const column = source?.columns.find(item => !item.hidden && item.smiles);
   if (!column) return null;
   return String(source!.item[column.column] ?? "").trim() || null;
 }
@@ -116,7 +115,7 @@ export default function SubstancePage() {
         const selected = family.items.find(member => member.id === id);
         if (selected) {
           setFamilyEntry({ id, family });
-          setSourceEntry({ id, record: { kind: "chemicals", columns: family.columns, item: selected.item }, loaded: true });
+          setSourceEntry({ id, record: { kind: "chemicals", primary_column: family.primary_column, columns: family.columns, item: selected.item }, loaded: true });
           return;
         }
         throw new Error("Selected source record is missing from its family");
@@ -148,7 +147,7 @@ export default function SubstancePage() {
     // metadata and detail projections are deliberately not served from a
     // browser cache left behind by a previous table activation.
     void api.get<MetadataResponse>("/metadata", { signal: controller.signal, params: { entity_page: Date.now() } }).then(async ({ data }) => {
-      const smilesColumn = data.metadata.find(column => /(?:^|\s)SMILES(?:\s|$)/.test(column.type))?.column;
+      const smilesColumn = data.metadata.find(column => column.smiles)?.column;
       if (!smilesColumn) return null;
       const joined = await fetchEntityPageDetails(data, "chemical", smilesColumn, smiles, controller.signal, async (params, signal) => (await postSearch<SearchResponse>(params.q, { params: { ...params, q: undefined, entity_page: data.timestamp }, signal })).data);
       if (joined || controller.signal.aborted) return joined;

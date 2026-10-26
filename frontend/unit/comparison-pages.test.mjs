@@ -34,9 +34,9 @@ const { AppResultTable } = await server.ssrLoadModule("/src/SearchApp/ResultTabl
 const { AppPhilogeneticTree } = await server.ssrLoadModule("/src/SearchApp/TreePage.tsx");
 
 const metadata = [
-  { column: "species", name: "Species", type: "table_specie keycolumn clas[0]", description: "" },
-  { column: "accepted", name: "Accepted", type: "clas[0][accepted]", description: "" },
-  { column: "chemical", name: "Chemical", type: "table_chemical keycolumn", description: "" },
+  { column: "species", name: "Species", data_type: "text", domain: "species", primary_key: true, classification: { level: 0 }, description: "" },
+  { column: "accepted", name: "Accepted", data_type: "text", domain: "species", classification: { level: 0, tag: "accepted" }, description: "" },
+  { column: "chemical", name: "Chemical", data_type: "text", domain: "chemical", primary_key: true, description: "" },
 ];
 const empty = { metadata, data: [] };
 const extra = { metadata, data: [

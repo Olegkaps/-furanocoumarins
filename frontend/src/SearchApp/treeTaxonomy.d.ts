@@ -1,9 +1,9 @@
-export function selectTreeTaxonomy<T extends { type: string }>(
+export function selectTreeTaxonomy<T extends { classification?: { level: number; tag?: string } }>(
   metadata: T[], tag?: string,
 ): { columns: T[]; tags: string[] };
 
 export function canShowPhylogeneticTree(
-  response: { metadata?: Array<{ type: string; column: string }>; data?: Array<Record<string, unknown>> },
+  response: { metadata?: Array<{ classification?: { level: number; tag?: string }; column: string }>; data?: Array<Record<string, unknown>> },
   compareSeries?: Array<{ response: { data?: Array<Record<string, unknown>> } }>,
   tag?: string,
 ): boolean;

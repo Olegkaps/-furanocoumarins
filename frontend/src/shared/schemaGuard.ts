@@ -3,8 +3,8 @@
  * bump while old responses are still in the client cache).
  */
 
-import { getMetadataTypeModifier } from "./metadataType";
-import { metadataViews, type MetadataViews } from "./metadataViews";
+import { metadataViews } from "./metadataViews";
+import type { RuntimeMetadataColumn } from "./runtimeMetadata";
 
 export type SchemaSuspicion = {
   message: string;
@@ -42,7 +42,7 @@ export function reportSchemaSuspicion(issue: SchemaSuspicion): void {
 }
 
 function metaColumns(
-  metadata: Array<{ column?: unknown; type?: unknown }>,
+  metadata: Array<{ column?: unknown }>,
 ): string[] {
   return metadata
     .map((m) => (typeof m.column === "string" ? m.column.trim() : ""))
@@ -56,10 +56,9 @@ export function metadataFingerprint(metadata: unknown): string {
     .map((m) => {
       if (!m || typeof m !== "object") return "";
       const col = String((m as { column?: unknown }).column ?? "").trim();
-      const typ = String((m as { type?: unknown }).type ?? "").trim();
       if (!col) return "";
-      const column = m as Partial<MetadataViews>;
-      return JSON.stringify([col, typ, !!column.hidden, ...metadataViews.map(view => [column[view]?.apply, column[view]?.order])]);
+      const column = m as Partial<RuntimeMetadataColumn>;
+      return JSON.stringify([col, column.data_type, !!column.primary_key, column.domain, !!column.reference, !!column.smiles, !!column.list_name, column.classification?.level, column.classification?.tag, column.link_template, column.default_column, column.entity_count_key, !!column.hidden, ...metadataViews.map(view => [column[view]?.apply, column[view]?.order])]);
     })
     .filter(Boolean)
     .sort()
@@ -92,12 +91,12 @@ export function inspectSearchPayload(payload: unknown): string | null {
     if (!item || typeof item !== "object") {
       return "Metadata entries look malformed.";
     }
-    const m = item as { column?: unknown; type?: unknown };
+    const m = item as { column?: unknown; data_type?: unknown };
     if (typeof m.column !== "string" || m.column.trim() === "") {
       return "A metadata entry is missing its column name.";
     }
-    if (typeof m.type !== "string") {
-      return "A metadata entry is missing its type.";
+    if (m.data_type !== "text" && m.data_type !== "set") {
+      return "A metadata entry is missing its data type.";
     }
   }
 
@@ -119,18 +118,6 @@ export function inspectSearchPayload(payload: unknown): string | null {
 
   if (checked > 0 && present / checked < 0.55) {
     return "Search row fields do not match the embedded metadata — this often happens after a data update if an old response is still cached.";
-  }
-
-  // clas / default[] references should point at known columns
-  const colSet = new Set(cols);
-  for (const item of meta as Array<{ type?: string; column?: string }>) {
-    const defaultModifier = getMetadataTypeModifier(item.type ?? "", "default");
-    if (defaultModifier) {
-      const def = defaultModifier[0];
-      if (def && !colSet.has(def) && !colSet.has(item.column ?? "")) {
-        // soft: only flag if many such misses — skip for single
-      }
-    }
   }
 
   return null;
@@ -227,7 +214,7 @@ export function guardMetadataCatalog(
       });
       return;
     }
-    const m = item as { column?: unknown; type?: unknown };
+    const m = item as { column?: unknown; data_type?: unknown };
     if (typeof m.column !== "string" || m.column.trim() === "") {
       reportSchemaSuspicion({
         message: "A metadata catalog entry is missing its column name.",
@@ -235,9 +222,9 @@ export function guardMetadataCatalog(
       });
       return;
     }
-    if (typeof m.type !== "string") {
+    if (m.data_type !== "text" && m.data_type !== "set") {
       reportSchemaSuspicion({
-        message: "A metadata catalog entry is missing its type.",
+        message: "A metadata catalog entry is missing its data type.",
         detail: CACHE_HINT,
       });
       return;

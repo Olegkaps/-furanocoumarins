@@ -14,6 +14,7 @@ import (
 	"admin/internal/infrastructure/logging"
 	"admin/internal/infrastructure/persistence/cassandra"
 	"github.com/lib/pq"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,10 +45,61 @@ func TestPostgresImportPreservesSourceEntitiesAndCleansUp(t *testing.T) {
 	require.NoError(t, f.SetCellValue("species", "C1", "genus"))
 	require.NoError(t, f.SetCellValue("species", "C2", "Zanthoxylum"))
 	require.NoError(t, f.SetCellValue("species", "C3", "Angelica"))
+	document, err := fixtureMetadata(f, "meta")
+	require.NoError(t, err)
+	var base int64
+	latest, err := store.LatestMetadata(context.Background())
+	if err == nil {
+		base = latest.Version
+	} else {
+		require.ErrorIs(t, err, sql.ErrNoRows)
+	}
+	var previousActive sql.NullTime
+	err = db.QueryRow("SELECT created_at FROM chemdb.tables WHERE is_active").Scan(&previousActive)
+	require.True(t, err == nil || err == sql.ErrNoRows)
+	version, err := store.SaveMetadata(context.Background(), base, document, "source-integration")
+	require.NoError(t, err)
+	quote := func(name string) string {
+		return pq.QuoteIdentifier("chemdb") + "." + pq.QuoteIdentifier(name[len("chemdb."):])
+	}
+	var ownNames []string
+	corruptedPublications := map[string]string{}
+	defer func() {
+		_, err := db.Exec("UPDATE chemdb.tables SET is_active=COALESCE(created_at=$1,false)", previousActive)
+		assert.NoError(t, err)
+		assert.NoError(t, store.CloseAutocomplete())
+		for catalog, physical := range corruptedPublications {
+			_, err := db.Exec("UPDATE "+quote(catalog)+" SET physical_table=$1 WHERE virtual_name='publications'", physical)
+			assert.NoError(t, err)
+		}
+		for _, name := range ownNames {
+			var stamp time.Time
+			var data string
+			err := db.QueryRow(`SELECT created_at,table_data FROM chemdb.tables WHERE name=$1 AND metadata_version=$2`, name, version.Version).Scan(&stamp, &data)
+			if err == sql.ErrNoRows {
+				continue
+			}
+			if !assert.NoError(t, err) {
+				continue
+			}
+			_, err = db.Exec(`DELETE FROM chemdb.structure_index_versions WHERE owner=$1 AND dataset=$2`, stamp, data)
+			if !assert.NoError(t, err) {
+				continue
+			}
+			aged := stamp.Add(-10 * time.Minute)
+			_, err = db.Exec(`UPDATE chemdb.tables SET created_at=$1 WHERE created_at=$2`, aged, stamp)
+			if assert.NoError(t, err) {
+				assert.NoError(t, store.DeleteTable(nil, aged))
+			}
+		}
+		_, err = db.Exec(`DELETE FROM chemdb.metadata_versions WHERE version=$1`, version.Version)
+		assert.NoError(t, err)
+	}()
 	// Reimporting the same workbook creates independent version-owned originals.
 	for iteration := 0; iteration < 2; iteration++ {
 		name := "source-integration-" + time.Now().Format("150405.000000000")
-		_, err = appcreate.ImportTable(store, f, "meta", name, logging.Nop{})
+		ownNames = append(ownNames, name)
+		_, err = appcreate.ImportTableWithMetadata(store, f, document, version.Version, name, logging.Nop{})
 		require.NoError(t, err)
 		tables, err := store.GetAllTables()
 		require.NoError(t, err)
@@ -61,9 +113,6 @@ func TestPostgresImportPreservesSourceEntitiesAndCleansUp(t *testing.T) {
 		require.NotNil(t, table)
 		require.True(t, table.IsOk)
 		catalog := cassandra.SourceCatalogName(table.TableData)
-		quote := func(name string) string {
-			return pq.QuoteIdentifier("chemdb") + "." + pq.QuoteIdentifier(name[len("chemdb."):])
-		}
 		rows, err := db.Query("SELECT virtual_name,physical_table,provenance FROM " + quote(catalog))
 		require.NoError(t, err)
 		physical := map[string]string{}
@@ -76,10 +125,6 @@ func TestPostgresImportPreservesSourceEntitiesAndCleansUp(t *testing.T) {
 		require.NoError(t, rows.Err())
 		rows.Close()
 		require.Len(t, physical, 4)
-		var previousActive sql.NullTime
-		err = db.QueryRow("SELECT created_at FROM chemdb.tables WHERE is_active").Scan(&previousActive)
-		require.True(t, err == nil || err == sql.ErrNoRows)
-		defer db.Exec("UPDATE chemdb.tables SET is_active=COALESCE(created_at=$1,false)", previousActive)
 		_, err = db.Exec("UPDATE chemdb.tables SET is_active=(created_at=$1)", table.Timestamp)
 		require.NoError(t, err)
 		first, err := store.GetCatalogPage(context.Background(), "chemicals", "", "", 1)
@@ -144,10 +189,13 @@ func TestPostgresImportPreservesSourceEntitiesAndCleansUp(t *testing.T) {
 		require.NoError(t, db.QueryRow("SELECT species_name FROM "+quote(physical["classification"])+" WHERE species_id='sp-unused'").Scan(&value))
 		require.Equal(t, "Unreferenced species", value)
 		// Age only this isolated test record to exercise normal deletion policy.
+		_, err = db.Exec(`DELETE FROM chemdb.structure_index_versions WHERE owner=$1 AND dataset=$2`, table.Timestamp, table.TableData)
+		require.NoError(t, err)
 		aged := table.Timestamp.Add(-10 * time.Minute)
 		_, err = db.Exec("UPDATE chemdb.tables SET created_at=$1 WHERE created_at=$2", aged, table.Timestamp)
 		require.NoError(t, err)
 		// Catalog corruption must fail closed, never drop global publication data.
+		corruptedPublications[catalog] = physical["publications"]
 		_, err = db.Exec("UPDATE " + quote(catalog) + " SET physical_table='chemdb.bibtex' WHERE virtual_name='publications'")
 		require.NoError(t, err)
 		require.ErrorContains(t, store.DeleteTable(nil, aged), "invalid source table")
@@ -156,6 +204,7 @@ func TestPostgresImportPreservesSourceEntitiesAndCleansUp(t *testing.T) {
 		require.True(t, retained)
 		_, err = db.Exec("UPDATE "+quote(catalog)+" SET physical_table=$1 WHERE virtual_name='publications'", physical["publications"])
 		require.NoError(t, err)
+		delete(corruptedPublications, catalog)
 		require.NoError(t, store.DeleteTable(nil, aged))
 		for _, name := range append([]string{catalog, table.TableData, table.TableMeta}, physical["main"], physical["classification"], physical["structures"], physical["publications"]) {
 			var exists bool

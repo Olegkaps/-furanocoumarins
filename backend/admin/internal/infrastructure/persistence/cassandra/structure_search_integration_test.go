@@ -35,7 +35,7 @@ func TestAutocompletePostgresStructureFullResults(t *testing.T) {
 	reserved, err := store.pgReserveTable(table)
 	require.NoError(t, err)
 	require.True(t, reserved)
-	require.NoError(t, store.pgCreateAndBatchInsert(table.TableMeta, []string{"column TEXT", "type TEXT", "description TEXT", "show_name TEXT"}, []string{"column"}, [][]any{{"id", "text", "", "ID"}, {"smiles", "text SMILES", "", "Structure"}, {"species", "text search specie", "", "Species"}, {"structures", "set SMILES", "", "Structures"}}))
+	require.NoError(t, store.pgCreateAndBatchInsert(table.TableMeta, []string{"column TEXT", "type TEXT", "description TEXT", "show_name TEXT"}, []string{"column"}, [][]any{{"id", `{"name":"id","data_type":"text"}`, "", "ID"}, {"smiles", `{"name":"smiles","data_type":"text","smiles":true}`, "", "Structure"}, {"species", `{"name":"species","data_type":"text","domain":"species","search":{"apply":true,"order":3}}`, "", "Species"}, {"structures", `{"name":"structures","data_type":"set","smiles":true}`, "", "Structures"}}))
 	data := [][]any{}
 	for n := 1; n <= 140; n++ {
 		for _, species := range []string{"a", "b"} {

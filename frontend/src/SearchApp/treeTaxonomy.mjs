@@ -1,5 +1,3 @@
-import { getMetadataTypeModifier } from "../shared/metadataType.mjs";
-
 /** Empty taxonomy ranks are one unnamed node, regardless of their API marker. */
 export function normalizeTreeClade(value) {
   const text = value == null ? "" : String(value);
@@ -28,11 +26,10 @@ export function selectTreeTaxonomy(metadata, tag = "original") {
   const tags = new Set(["original", tag]);
   const ranks = new Map();
   for (const column of metadata) {
-    const classification = getMetadataTypeModifier(column.type, "clas");
-    if (!classification || !/^\d+$/.test(classification[0])) continue;
-    const level = Number(classification[0]);
-    if (!Number.isSafeInteger(level)) continue;
-    const source = classification[1] ?? "original";
+    const classification = column.classification;
+    if (!classification) continue;
+    const level = classification.level;
+    const source = !classification.tag || classification.tag === "default" ? "original" : classification.tag;
     tags.add(source);
     if (source !== "original" && source !== tag) continue;
     const previous = ranks.get(level);

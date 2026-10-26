@@ -1,11 +1,8 @@
-import {
-  getMetadataTypeModifier,
-  hasMetadataTypeToken,
-} from "../shared/metadataType";
+import type { RuntimeMetadataColumn } from "../shared/runtimeMetadata";
 import { resultRowIdentity } from "./resultRowIdentity";
 
 type SearchResponse = { [index: string]: any };
-type MetadataRow = { [index: string]: any };
+type MetadataRow = RuntimeMetadataColumn;
 type DataRow = { [index: string]: any };
 type CompareSeriesLike = {
   mode: "plus" | "minus";
@@ -19,20 +16,6 @@ type IdentityPlan = {
   refColumns: string[];
 };
 
-function isSpeciesColumn(columnType: string): boolean {
-  return (
-    hasMetadataTypeToken(columnType, "specie") ||
-    Boolean(getMetadataTypeModifier(columnType, "clas"))
-  );
-}
-
-function isChemicalColumn(columnType: string): boolean {
-  return (
-    hasMetadataTypeToken(columnType, "chemical") ||
-    hasMetadataTypeToken(columnType, "SMILES")
-  );
-}
-
 function buildIdentityPlan(metadata: MetadataRow[]): IdentityPlan {
   let chemicalKeyColumn = "";
   let speciesKeyColumn = "";
@@ -41,23 +24,22 @@ function buildIdentityPlan(metadata: MetadataRow[]): IdentityPlan {
 
   metadata.forEach((meta) => {
     const column = String(meta["column"] ?? "");
-    const columnType = String(meta["type"] ?? "");
-    if (hasMetadataTypeToken(columnType, "chemical")) {
-      if (hasMetadataTypeToken(columnType, "keycolumn")) {
+    if (meta.domain === "chemical") {
+      if (meta.primary_key) {
         chemicalKeyColumn = column;
       }
       return;
     }
-    if (hasMetadataTypeToken(columnType, "specie")) {
-      if (hasMetadataTypeToken(columnType, "keycolumn")) {
+    if (meta.domain === "species") {
+      if (meta.primary_key) {
         speciesKeyColumn = column;
       }
       return;
     }
-    if (isChemicalColumn(columnType) || isSpeciesColumn(columnType)) {
+    if (meta.smiles || meta.classification) {
       return;
     }
-    if (hasMetadataTypeToken(columnType, "ref[]")) {
+    if (meta.reference) {
       refColumns.push(column);
     }
     valueColumns.push(column);

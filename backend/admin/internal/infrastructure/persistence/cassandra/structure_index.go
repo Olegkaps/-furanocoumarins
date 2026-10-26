@@ -60,15 +60,16 @@ func structureColumns(ctx context.Context, db interface {
 	out := []autocomplete.Suggestion{}
 	for rows.Next() {
 		var c autocomplete.Suggestion
-		if err = rows.Scan(&c.Column, &c.ShowName, &c.Type); err != nil {
+		var stored string
+		if err = rows.Scan(&c.Column, &c.ShowName, &stored); err != nil {
 			return nil, err
 		}
-		parsed, e := metadata.ColumnFromLegacy([]string{"", c.Column, c.Type, "", ""})
+		parsed, e := metadata.DecodeColumn(stored)
 		if e != nil {
 			return nil, e
 		}
 		if parsed.Smiles {
-			c.Group = "chemicals"
+			applySuggestionDefinition(&c, parsed)
 			if c.ShowName == "" {
 				c.ShowName = c.Column
 			}

@@ -12,12 +12,53 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom",
   esbuild: { jsx: "automatic" },
   plugins: [{ name: "metadata-column-fixture", transform(code, id) {
-    if (id.endsWith("/Admin/MetadataEditor.tsx")) return `${code}\nexport { ColumnEditor };`;
+    if (id.endsWith("/Admin/MetadataEditor.tsx")) return `${code}\nexport { ColumnEditor, parseDraft };`;
   } }],
 });
 after(() => server.close());
-const { ColumnEditor } = await server.ssrLoadModule("/src/Admin/MetadataEditor.tsx");
+const { ColumnEditor, GeneratedSearchFields, parseDraft } = await server.ssrLoadModule("/src/Admin/MetadataEditor.tsx");
 const nodes = node => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props?.children)];
+
+test("generated field controls edit the canonical document independently of physical search", () => {
+  const columns = ["original", "powo", "pimenov", "custom source"].flatMap(tag => [0, 1].map(level => ({
+    name: `${tag}_${level}`, data_type: "text", ...defaultMetadataViews(7), classification: { level, tag },
+  })));
+  let document = { schema_version: 2, importable: true, sheets: [], generated_search_columns: [] };
+  const render = () => GeneratedSearchFields({ document, columns, onChange: next => { document = next; } });
+  assert.match(renderToStaticMarkup(render()), /genus \+ species \(custom source\)/);
+  assert.equal(nodes(render()).filter(node => node.props?.type === "number").length, 0);
+  nodes(render()).filter(node => node.props?.type === "checkbox")[1].props.onChange({ target: { checked: true } });
+  let order = nodes(render()).find(node => node.props?.type === "number");
+  order.props.onChange({ target: { value: "3" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(document)).generated_search_columns, [{ classification_tag: "powo", search: { apply: true, order: 3 } }]);
+  nodes(render()).filter(node => node.props?.type === "checkbox")[1].props.onChange({ target: { checked: false } });
+  assert.equal(nodes(render()).filter(node => node.props?.type === "number").length, 0);
+  nodes(render()).filter(node => node.props?.type === "checkbox")[1].props.onChange({ target: { checked: true } });
+  order = nodes(render()).find(node => node.props?.type === "number");
+  assert.equal(order.props.value, 3);
+  nodes(render()).filter(node => node.props?.type === "checkbox")[2].props.onChange({ target: { checked: true } });
+  assert.deepEqual(document.generated_search_columns.map(setting => setting.search.order), [3, 8]);
+  assert.ok(columns.every(column => !column.search.apply));
+});
+
+test("enabling successive fields from an empty explicit configuration assigns separate orders", () => {
+  const columns = ["powo", "pimenov"].flatMap(tag => [0, 1].map(level => ({
+    name: `${tag}_${level}`, data_type: "text", ...defaultMetadataViews(2), classification: { level, tag },
+  })));
+  let document = { schema_version: 2, importable: true, sheets: [], generated_search_columns: [] };
+  const render = () => GeneratedSearchFields({ document, columns, onChange: next => { document = next; } });
+  for (const index of [0, 1]) nodes(render()).filter(node => node.props?.type === "checkbox")[index].props.onChange({ target: { checked: true } });
+  assert.deepEqual(document.generated_search_columns.map(setting => setting.search.order), [3, 4]);
+});
+
+test("malformed generated JSON cannot enter the structured editor and omitted versus empty survives parsing", () => {
+  const document = { schema_version: 2, importable: true, sheets: [] };
+  for (const generated_search_columns of [{}, [null], [{ classification_tag: "powo" }], [{ classification_tag: "powo", search: true }]]) {
+    assert.throws(() => parseDraft(JSON.stringify({ ...document, generated_search_columns })));
+  }
+  assert.equal(parseDraft(JSON.stringify(document)).generated_search_columns, undefined);
+  assert.deepEqual(parseDraft(JSON.stringify({ ...document, generated_search_columns: [] })).generated_search_columns, []);
+});
 
 for (const [view, group] of [["search", "structures"], ["show_in_results", "structures"], ["show_on_chemical_page", "structures"], ["show_on_species_page", "classification"]]) {
   test(`${view} shows order only while applied and preserves the saved order across toggles`, () => {
