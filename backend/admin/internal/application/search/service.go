@@ -30,6 +30,10 @@ func (s *Service) GetMetadata(c *fiber.Ctx) (*domainsearch.MetadataResponse, err
 	return s.reader.FetchMetadata(c)
 }
 
+func (s *Service) ActiveTableVersion(c *fiber.Ctx) (domainsearch.TableVersion, error) {
+	return s.reader.ActiveTableVersion(c)
+}
+
 func (s *Service) Search(c *fiber.Ctx, query string) (*domainsearch.SearchResponse, error) {
 	meta, err := s.GetMetadata(c)
 	if err != nil {
@@ -60,6 +64,7 @@ func (s *Service) Search(c *fiber.Ctx, query string) (*domainsearch.SearchRespon
 	}
 
 	return &domainsearch.SearchResponse{
+		TableVersion:   version,
 		Metadata:       meta.Metadata,
 		Data:           data,
 		TableTimestamp: meta.TableTimestamp,

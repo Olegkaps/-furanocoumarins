@@ -131,6 +131,7 @@ func NewApp(container *app.Container) *fiber.App {
 	app.Get("/metadata-versions/latest", admin, create.LatestMetadata)
 	app.Post("/metadata-versions", admin, create.SaveMetadata)
 	app.Post("/metadata-versions/validate", admin, create.ValidateMetadata)
+	app.Post("/metadata-versions/check-apply", admin, create.CheckMetadataApply)
 	app.Post("/create-table", admin, create.CreateTable)
 	app.Get("/table-imports/:importID", admin, create.ImportStatus)
 	app.Post("/make-table-active/:timestamp", admin, tables.ActivateTable)

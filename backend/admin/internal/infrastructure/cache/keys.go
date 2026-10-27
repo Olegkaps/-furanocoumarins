@@ -10,16 +10,18 @@ import (
 )
 
 func metadataCacheKey(version domainsearch.TableVersion) string {
-	return fmt.Sprintf("metadata|%s|%s",
+	return fmt.Sprintf("metadata|%s|%s|%d",
 		version.Timestamp.UTC().Format(time.RFC3339Nano),
 		version.Version,
+		version.MetadataVersion,
 	)
 }
 
 func searchCacheKey(version domainsearch.TableVersion, query, selectClause string) string {
-	return fmt.Sprintf("search|%s|%s|%s|%s",
+	return fmt.Sprintf("search|%s|%s|%d|%s|%s",
 		version.Timestamp.UTC().Format(time.RFC3339Nano),
 		version.Version,
+		version.MetadataVersion,
 		normalizeSelectClause(selectClause),
 		query,
 	)

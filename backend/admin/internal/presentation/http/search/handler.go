@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gofiber/fiber/v2"
@@ -85,7 +86,7 @@ func (h *Handler) searchMainApp(c *fiber.Ctx, query string) error {
 			return response.RespErr(c, err)
 		}
 	} else {
-		result.EntityGroups, err = h.Container.Cassandra.SearchEntityGroups(c.UserContext(), result.TableTimestamp, result.Data)
+		result.EntityGroups, err = h.Container.Cassandra.SearchEntityGroups(c.UserContext(), result.TableVersion, result.Data)
 		if err != nil {
 			return response.RespErr(c, err)
 		}
@@ -102,11 +103,27 @@ func (h *Handler) searchMainApp(c *fiber.Ctx, query string) error {
 // @Failure      500 {object} response.ErrorResponse
 // @Router       /metadata [get]
 func (h *Handler) GetCurrentMetadata(c *fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-cache")
+	if c.Get(fiber.HeaderIfNoneMatch) != "" {
+		version, err := h.Container.Search.ActiveTableVersion(c)
+		if err != nil {
+			return response.RespErr(c, err)
+		}
+		c.Set(fiber.HeaderETag, metadataETag(version.Timestamp, version.MetadataVersion))
+		if c.Fresh() {
+			return c.Status(fiber.StatusNotModified).Send(nil)
+		}
+	}
 	result, err := h.Container.Search.GetMetadata(c)
 	if err != nil {
 		return response.RespErr(c, err)
 	}
+	c.Set(fiber.HeaderETag, metadataETag(result.TableTimestamp, result.MetadataVersion))
 	return response.JSON(c, result)
+}
+
+func metadataETag(timestamp time.Time, version int64) string {
+	return strconv.Quote(timestamp.Format(time.RFC3339Nano) + ":" + strconv.FormatInt(version, 10))
 }
 
 // Autocomplete godoc

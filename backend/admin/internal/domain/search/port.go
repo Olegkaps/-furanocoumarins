@@ -31,9 +31,14 @@ type ColumnMeta struct {
 
 // TableVersion identifies the currently active table for cache keys.
 type TableVersion struct {
-	Timestamp time.Time
-	Version   string
-	TableData string
+	Timestamp       time.Time
+	Version         string
+	TableData       string
+	MetadataVersion int64
+}
+
+func (v TableVersion) Equal(other TableVersion) bool {
+	return v.Timestamp.Equal(other.Timestamp) && v.Version == other.Version && v.TableData == other.TableData && v.MetadataVersion == other.MetadataVersion
 }
 
 // MetadataResponse is the result of /metadata.
@@ -41,11 +46,13 @@ type MetadataResponse struct {
 	Metadata               []ColumnMeta                              `json:"metadata"`
 	GeneratedSearchColumns *[]metadata.ResolvedGeneratedSearchColumn `json:"generated_search_columns,omitempty"`
 	TableTimestamp         time.Time                                 `json:"timestamp"`
+	MetadataVersion        int64                                     `json:"metadata_version"`
 	TableVersion           TableVersion                              `json:"-"`
 }
 
 // SearchResponse is the result of /search.
 type SearchResponse struct {
+	TableVersion   TableVersion           `json:"-"`
 	Metadata       []ColumnMeta           `json:"metadata"`
 	Data           []map[string]any       `json:"data"`
 	TableTimestamp time.Time              `json:"timestamp"`
@@ -69,8 +76,7 @@ type Reader interface {
 	FetchSearchData(c *fiber.Ctx, version TableVersion, query, selectClause string) ([]map[string]any, error)
 }
 
-// ActiveVersionRegistry tracks the active table version used for cache keys.
+// ActiveVersionRegistry checks availability of the authoritative active version.
 type ActiveVersionRegistry interface {
-	SetActiveVersion(version TableVersion)
 	RefreshActiveVersion(c *fiber.Ctx) error
 }

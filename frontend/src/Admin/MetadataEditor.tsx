@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { api, getToken, isTokenExists } from "./utils";
 import { Navigate } from "react-router-dom";
+import { clearApiCache } from "../shared/apiCache";
 import "./MetadataEditor.css";
 import MetadataPreview from "./MetadataPreview";
 import MetadataJsonEditor from "./MetadataJsonEditor";
 import { buildMetadataPreview, columnDomain, copyCommonColumn, generatedSearchOptions, reorderPreviewColumns } from "./metadataPreviewModel";
 import type { MetadataColumn as Column, MetadataSheet as Sheet, MetadataDocument as Document, PreviewColumn, GeneratedSearchSetting } from "./metadataPreviewModel";
 import { defaultMetadataViews, metadataViews, type MetadataView } from "../shared/metadataViews";
-type Version = { version: number; document: Document; created_at: string; created_by: string; provenance: string; published: boolean };
+type ApplyTarget = { timestamp: string; name: string; metadata_version: number };
+type ApplyCheck = { can_apply: boolean; reasons: string[]; active_table?: ApplyTarget };
+type Version = { applied?: boolean; version: number; document: Document; created_at: string; created_by: string; provenance: string; published: boolean };
 
 const blankDocument: Document = { schema_version: 2, importable: true, sheets: [
   { name: "main", source_sheets: ["Main"], columns: [
@@ -47,6 +50,7 @@ export function GeneratedSearchFields({ document, columns, onChange }: { documen
 
 function errorMessage(error: unknown): string {
   const response = (error as { response?: { status?: number; data?: { error?: string } } }).response;
+  if (response?.status === 409 && response.data?.error) return `${response.data.error} Your draft is preserved. Check compatibility or refresh the latest version before retrying.`;
   if (response?.status === 409) return "Another admin published a version. Your draft is preserved. Refresh the latest version, review the changes, then save again.";
   return response?.data?.error || "Could not save or load metadata. Your draft is preserved; please retry.";
 }
@@ -80,6 +84,12 @@ export default function MetadataEditor() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
   const [dirty, setDirty] = useState(false);
+  const [apply, setApply] = useState(false);
+  const [applyCheck, setApplyCheck] = useState<{ raw: string; result?: ApplyCheck; error?: string }>();
+  const [checkingApply, setCheckingApply] = useState(false);
+  const applyRequest = useRef<AbortController | null>(null);
+  const currentRaw = useRef(raw);
+  currentRaw.current = raw;
   const [selected, setSelected] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [columnRequest, setColumnRequest] = useState<Pick<PreviewColumn, "sheet" | "name"> | null>(null);
@@ -160,9 +170,19 @@ export default function MetadataEditor() {
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [raw, busy]);
 
+  useEffect(() => {
+    setApply(false);
+    setApplyCheck(undefined);
+    applyRequest.current?.abort();
+    setCheckingApply(false);
+    return () => applyRequest.current?.abort();
+  }, [raw]);
+
   let doc: Document | undefined;
   try { doc = parseDraft(raw); } catch { /* Raw JSON remains editable even when invalid. */ }
   const validated = validation.raw === raw && validation.valid;
+  const currentApplyCheck = applyCheck?.raw === raw ? applyCheck : undefined;
+  const canApply = validated && currentApplyCheck?.result?.can_apply === true && !!currentApplyCheck.result.active_table;
   const previewValidating = !!doc && !validated && (validation.raw !== raw || validation.message === "Checking JSON and group rules…");
   const resolved = validated ? validation.resolved : previewValidating && reorderedPreview?.raw === raw ? reorderedPreview.document : undefined;
   const update = (value: Document) => { setRaw(format(value)); setDirty(true); setNotice(""); };
@@ -187,6 +207,7 @@ export default function MetadataEditor() {
     if (dirty && !window.confirm("Replace your unsaved metadata draft?")) return;
     const version = versions.find(v => String(v.version) === id);
     const draft = editableCopy(version?.document ?? blankDocument);
+    setApply(false); setApplyCheck(undefined);
     setSelected(id); setRaw(format(draft)); setDirty(format(draft) !== format(version?.document ?? blankDocument)); setNotice("");
     setMode(version?.document.importable === false ? "json" : "ui");
   };
@@ -201,14 +222,37 @@ export default function MetadataEditor() {
     } catch (error) { setNotice(errorMessage(error)); }
     finally { setBusy(false); }
   };
+  const checkApply = async () => {
+    const checkedRaw = raw;
+    const controller = new AbortController();
+    applyRequest.current?.abort();
+    applyRequest.current = controller;
+    setCheckingApply(true); setApply(false); setApplyCheck(undefined);
+    try {
+      const { data } = await api.post<ApplyCheck>("/metadata-versions/check-apply", { document: parseDraft(checkedRaw) }, { headers: headers(), signal: controller.signal });
+      if (!controller.signal.aborted && currentRaw.current === checkedRaw) {
+        setApplyCheck({ raw: checkedRaw, result: data });
+        setApply(data.can_apply && !!data.active_table);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted && currentRaw.current === checkedRaw) setApplyCheck({ raw: checkedRaw, error: errorMessage(error) });
+    } finally {
+      if (applyRequest.current === controller && !controller.signal.aborted) setCheckingApply(false);
+    }
+  };
   const save = async () => {
     setBusy(true); setNotice("");
     try {
       const document = parseDraft(raw);
-      const { data } = await api.post<Version>("/metadata-versions", { base_version: baseVersion, document }, { headers: headers() });
+      const target = apply && canApply ? currentApplyCheck?.result?.active_table : undefined;
+      const { data } = await api.post<Version>("/metadata-versions", { base_version: baseVersion, document, apply: !!target, ...(target ? { apply_target: { timestamp: target.timestamp, metadata_version: target.metadata_version } } : {}) }, { headers: headers() });
       setVersions(previous => [data, ...previous]); setBaseVersion(data.version);
       setRaw(format(data.document)); setSelected(String(data.version)); setDirty(false);
-      setNotice(`Published metadata v${data.version}. New imports will pin this version; existing datasets are unchanged.`);
+      setApply(false); setApplyCheck(undefined);
+      if (data.applied) {
+        await clearApiCache();
+        setNotice(`Published metadata v${data.version} and applied it to the current table. New imports will also pin this version.`);
+      } else setNotice(`Published metadata v${data.version}. New imports will pin this version; existing datasets are unchanged.`);
     } catch (error) { setNotice(error instanceof Error && !("response" in error) ? error.message : errorMessage(error)); }
     finally { setBusy(false); }
   };
@@ -269,9 +313,16 @@ export default function MetadataEditor() {
       <button type="button" className="btn" onClick={() => update({ ...doc, sheets: [...doc.sheets, { name: "", source_sheets: [""], columns: [] }] })}>Add sheets group</button>
     </div>}
     {notice && <p role="status" className="metadata-notice">{notice}</p>}
+    <div className={`metadata-apply${apply && canApply ? " is-selected" : ""}`} aria-busy={checkingApply}>
+      <label className="metadata-apply-toggle"><input type="checkbox" checked={apply && canApply} disabled={busy || !validated || doc?.importable === false || checkingApply} aria-describedby={currentApplyCheck?.error || currentApplyCheck?.result?.can_apply === false ? "metadata-apply-status" : undefined} onChange={event => {
+        if (!event.target.checked) setApply(false);
+        else void checkApply();
+      }} />apply updates to current tables</label>
+      {(currentApplyCheck?.error || currentApplyCheck?.result?.can_apply === false) && <p id="metadata-apply-status" role="status">{currentApplyCheck.error || "This draft cannot be applied to the current table."}</p>}
+      {!!currentApplyCheck?.result?.reasons.length && <ul>{currentApplyCheck.result.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+    </div>
     <div className="metadata-toolbar metadata-footer">
-      <button type="button" className="btn btn-primary" disabled={busy || !validated || doc?.importable === false} onClick={() => void save()}>{busy ? "Please wait…" : "Save as new version"}</button>
-      <span>Versions are permanent. Saving does not reimport or activate data.</span>
+      <button type="button" className="btn btn-primary" disabled={busy || checkingApply || !validated || doc?.importable === false} onClick={() => void save()}>{busy ? "Please wait…" : "Save as new version"}</button>
     </div>
     </fieldset>
   </section></div>;

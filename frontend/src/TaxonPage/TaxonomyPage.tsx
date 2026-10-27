@@ -67,7 +67,7 @@ export default function TaxonPage() {
     // identity afresh so another admin's activation cannot reuse an old key.
     const request = id
       ? api.get<Taxon>(`/taxa/${rank}`, { params: { id } })
-      : api.get<MetadataResponse>("/metadata", { params: { taxon_cache_key: Date.now() } }).then(({ data }) => cachedTaxon(rank, name, data.timestamp));
+      : api.get<MetadataResponse>("/metadata", { params: { taxon_cache_key: Date.now() } }).then(({ data }) => cachedTaxon(rank, name, `${data.timestamp}:${data.metadata_version ?? 0}`));
     void request.then(response => {
       if (current) setTaxon(response.data);
     }).catch(error => {

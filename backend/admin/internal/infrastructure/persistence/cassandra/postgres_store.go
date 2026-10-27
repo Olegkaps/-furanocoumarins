@@ -165,9 +165,16 @@ func (s *Store) pgGetAllTables() ([]*Table, error) {
 	}
 	return out, rows.Err()
 }
-func (s *Store) pgGetActiveTable(_ *fiber.Ctx) (*Table, error) {
+func (s *Store) pgGetActiveTable(c *fiber.Ctx) (*Table, error) {
+	ctx := context.Background()
+	if c != nil {
+		ctx = c.UserContext()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
 	t := new(Table)
-	e := s.db.QueryRow(`SELECT created_at,name,version,table_meta,table_data,table_species,is_ok,is_active,metadata_version FROM chemdb.tables WHERE is_active AND is_ok`).Scan(&t.Timestamp, &t.Name, &t.Version, &t.TableMeta, &t.TableData, &t.TableSpecies, &t.IsOk, &t.IsActive, &t.MetadataVersion)
+	e := s.db.QueryRowContext(ctx, `SELECT created_at,name,version,table_meta,table_data,table_species,is_ok,is_active,metadata_version FROM chemdb.tables WHERE is_active AND is_ok`).Scan(&t.Timestamp, &t.Name, &t.Version, &t.TableMeta, &t.TableData, &t.TableSpecies, &t.IsOk, &t.IsActive, &t.MetadataVersion)
 	if e == sql.ErrNoRows {
 		return nil, &response.UserError{E: fmt.Errorf("no active table found")}
 	}

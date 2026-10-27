@@ -22,6 +22,8 @@ func TestSearchMetadataUsesPinnedPresentationAndIgnoresUnjoinedDefinitions(t *te
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT document FROM chemdb.metadata_versions WHERE version=$1`)).WithArgs(version).WillReturnRows(sqlmock.NewRows([]string{"document"}).AddRow(document))
 	result, err := NewSearchReader(NewPostgresStore(db)).FetchMetadata(nil)
 	require.NoError(t, err)
+	require.Equal(t, version, result.MetadataVersion)
+	require.Equal(t, version, result.TableVersion.MetadataVersion)
 	require.Equal(t, "speciesid", result.Metadata[0].Column, "ties follow source metadata order, not database row order")
 	var found bool
 	for _, column := range result.Metadata {

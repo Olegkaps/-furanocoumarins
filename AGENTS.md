@@ -121,6 +121,19 @@ the workbook to obtain complete unjoined sources.
 Publication creates a new version and rejects a stale `base_version`; it never
 changes definitions already pinned by datasets.
 
+Metadata publication accepts `apply` (default false). Admin-only
+`POST /metadata-versions/check-apply` checks a draft against the active dataset
+and returns compatibility reasons plus its timestamp and metadata pin. An apply
+save requires that checked target; it locks and rechecks the active dataset,
+publishes, refreshes stored metadata copies, and repins in one transaction.
+Presentation, search, count and generated-field changes may apply; import-meaning
+changes require reimport. Scientific rows and chemistry generations never change.
+Search, enrichment and autocomplete identities include the metadata pin; a repin
+must not serve mixed generations. Public metadata exposes `metadata_version` and
+a timestamp/pin ETag. Browser caches revalidate metadata before reusing searches,
+and taxonomy cache keys include the pin. Suggestions use the bounded background
+rebuild and may return retryable Busy until the new generation is ready.
+
 New drafts require schema format 2; pinned format-1 definitions retain explicit
 join semantics. Format 2 resolves shared non-primary column names against other
 groups' primary keys, starting at `main`; ambiguous targets require an explicit

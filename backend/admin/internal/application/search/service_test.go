@@ -44,13 +44,8 @@ func (s *stubReader) FetchSearchData(
 }
 
 type stubActiveVersions struct {
-	version domainsearch.TableVersion
-	calls   int
-	err     error
-}
-
-func (s *stubActiveVersions) SetActiveVersion(version domainsearch.TableVersion) {
-	s.version = version
+	calls int
+	err   error
 }
 
 func (s *stubActiveVersions) RefreshActiveVersion(_ *fiber.Ctx) error {

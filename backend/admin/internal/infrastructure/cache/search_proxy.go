@@ -1,7 +1,7 @@
 package cache
 
 import (
-	"sync"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -13,10 +13,6 @@ import (
 type SearchReaderProxy struct {
 	inner domainsearch.Reader
 	cache Store
-
-	mu               sync.RWMutex
-	activeVersion    domainsearch.TableVersion
-	activeVersionSet bool
 }
 
 func NewSearchReaderProxy(inner domainsearch.Reader, ttl time.Duration) *SearchReaderProxy {
@@ -33,20 +29,9 @@ func NewSearchReaderProxyWithStore(inner domainsearch.Reader, store Store) *Sear
 	}
 }
 
-func (p *SearchReaderProxy) SetActiveVersion(version domainsearch.TableVersion) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.activeVersion = version
-	p.activeVersionSet = true
-}
-
 func (p *SearchReaderProxy) RefreshActiveVersion(c *fiber.Ctx) error {
-	version, err := p.inner.ActiveTableVersion(c)
-	if err != nil {
-		return err
-	}
-	p.SetActiveVersion(version)
-	return nil
+	_, err := p.inner.ActiveTableVersion(c)
+	return err
 }
 
 func (p *SearchReaderProxy) ActiveTableVersion(c *fiber.Ctx) (domainsearch.TableVersion, error) {
@@ -78,6 +63,14 @@ func (p *SearchReaderProxy) FetchSearchData(
 	version domainsearch.TableVersion,
 	query, selectClause string,
 ) ([]map[string]any, error) {
+	active, err := p.currentActiveVersion(c)
+	if err != nil {
+		return nil, err
+	}
+	if !active.Equal(version) {
+		return nil, fmt.Errorf("active dataset changed; retry search")
+	}
+
 	key := searchCacheKey(version, query, selectClause)
 	if cached, ok := p.cache.Get(key); ok {
 		return cached.([]map[string]any), nil
@@ -93,18 +86,6 @@ func (p *SearchReaderProxy) FetchSearchData(
 }
 
 func (p *SearchReaderProxy) currentActiveVersion(c *fiber.Ctx) (domainsearch.TableVersion, error) {
-	p.mu.RLock()
-	if p.activeVersionSet {
-		version := p.activeVersion
-		p.mu.RUnlock()
-		return version, nil
-	}
-	p.mu.RUnlock()
-
-	version, err := p.inner.ActiveTableVersion(c)
-	if err != nil {
-		return domainsearch.TableVersion{}, err
-	}
-	p.SetActiveVersion(version)
-	return version, nil
+	// The active dataset's metadata pin may change on another replica.
+	return p.inner.ActiveTableVersion(c)
 }

@@ -19,6 +19,7 @@ type CacheEntry = {
 const inflight = new Map<string, Promise<AxiosResponse>>();
 const memory = new Map<string, CacheEntry>();
 const AUTOCOMPLETE_TTL_MS = 15_000;
+let cacheGeneration = 0;
 
 let idbPromise: Promise<IDBDatabase> | null = null;
 
@@ -139,6 +140,7 @@ function lsGet(id: string): CacheEntry | null {
 }
 
 async function readEntry(id: string, expectedKey: string): Promise<unknown | null> {
+  const generation = cacheGeneration;
   const now = Date.now();
 
   const mem = memory.get(id);
@@ -154,6 +156,7 @@ async function readEntry(id: string, expectedKey: string): Promise<unknown | nul
   }
 
   const fromIdb = await idbGet(id);
+  if (generation !== cacheGeneration) return null;
   if (entryMatches(fromIdb, expectedKey, now)) {
     memory.set(id, fromIdb!);
     return fromIdb!.data;
@@ -166,7 +169,9 @@ async function writeEntry(
   id: string,
   expectedKey: string,
   data: unknown,
+  generation: number,
 ): Promise<void> {
+  if (generation !== cacheGeneration) return;
   const ttl = ttlMs();
   if (ttl <= 0) return;
   const now = Date.now();
@@ -182,7 +187,7 @@ async function writeEntry(
   } catch {
     // IndexedDB unavailable — fall back to localStorage for small payloads only.
   }
-  lsSetSmall(id, entry);
+  if (generation === cacheGeneration) lsSetSmall(id, entry);
 }
 
 function readMemoryEntry(id: string, expectedKey: string): unknown | null {
@@ -355,6 +360,7 @@ export async function deleteApiCacheEntry(id: string): Promise<void> {
 
 /** Wipe the entire API response cache. */
 export async function clearApiCache(): Promise<void> {
+  cacheGeneration += 1;
   memory.clear();
   inflight.clear();
   try {
@@ -412,7 +418,9 @@ function isNonEmptyArticle(data: unknown): boolean {
  * Persists in IndexedDB (localStorage only mirrors small entries).
  */
 export async function cachedSearch(query: string): Promise<AxiosResponse> {
-  const cacheKey = `structured-metadata-v1:${query}`;
+  const metadata = await cachedGet("/metadata");
+  const generation = cacheGeneration;
+  const cacheKey = `metadata-revision-v1:${metadataRevision(metadata.data)}:${query}`;
   const id = entryId("s", cacheKey);
   const hit = await readEntry(id, cacheKey);
   if (hit != null) {
@@ -426,12 +434,12 @@ export async function cachedSearch(query: string): Promise<AxiosResponse> {
   const request = postSearch(query)
     .then(async (response) => {
       if (response.status === 200 && isNonEmptySearch(response.data)) {
-        await writeEntry(id, cacheKey, response.data);
+        await writeEntry(id, cacheKey, response.data, generation);
       }
       return response;
     })
     .finally(() => {
-      inflight.delete(inflightKey);
+      if (inflight.get(inflightKey) === request) inflight.delete(inflightKey);
     });
 
   inflight.set(inflightKey, request);
@@ -443,16 +451,17 @@ export async function cachedGet(
   url: string,
   reqConfig?: AxiosRequestConfig,
 ): Promise<AxiosResponse> {
+  const generation = cacheGeneration;
   const path = url.split("?")[0];
   const isMeta = path === "/metadata";
   const isArticle = path.startsWith("/article/");
+  if (isMeta) return revalidateMetadata(reqConfig);
   if (!isMeta && !isArticle) {
     return api.get(url, reqConfig);
   }
 
-  const kind = isMeta ? "metadata" : "article";
-  const logicalKey = isMeta ? "structured-metadata-v1" : path;
-  const id = entryId(kind, logicalKey);
+  const logicalKey = path;
+  const id = entryId("article", logicalKey);
   const hit = await readEntry(id, logicalKey);
   if (hit != null) {
     return asAxiosOk(url, hit, reqConfig);
@@ -464,19 +473,54 @@ export async function cachedGet(
   const request = api
     .get(url, reqConfig)
     .then(async (response) => {
-      const ok =
-        response.status === 200 &&
-        (isMeta
-          ? isNonEmptyMetadata(response.data)
-          : isNonEmptyArticle(response.data));
-      if (ok) await writeEntry(id, logicalKey, response.data);
+      const ok = response.status === 200 && isNonEmptyArticle(response.data);
+      if (ok) await writeEntry(id, logicalKey, response.data, generation);
       return response;
     })
     .finally(() => {
-      inflight.delete(id);
+      if (inflight.get(id) === request) inflight.delete(id);
     });
 
   inflight.set(id, request);
+  return request;
+}
+
+function metadataRevision(data: unknown): string {
+  const body = data as { timestamp?: string; metadata_version?: number };
+  return `${body?.timestamp ?? ""}:${body?.metadata_version ?? 0}`;
+}
+
+// Revalidate the small metadata response before reusing expensive search data.
+// ETags keep unchanged responses cheap while other admins can change the pin.
+async function revalidateMetadata(reqConfig?: AxiosRequestConfig): Promise<AxiosResponse> {
+  const generation = cacheGeneration;
+  const key = "structured-metadata-v1";
+  const id = entryId("metadata", key);
+  const cached = await readEntry(id, key);
+  if (generation !== cacheGeneration) return revalidateMetadata(reqConfig);
+  const coalesce = reqConfig?.signal == null;
+  const existing = coalesce ? inflight.get(id) : undefined;
+  if (existing) return existing;
+  const request = api.get("/metadata", {
+    ...reqConfig,
+    headers: { ...reqConfig?.headers, "If-None-Match": cached ? JSON.stringify(metadataRevision(cached)) : undefined },
+    validateStatus: status => status === 200 || status === 304,
+  }).then(async response => {
+    if (generation !== cacheGeneration) return revalidateMetadata(reqConfig);
+    if (response.status === 304 && !cached) {
+      response = await api.get("/metadata", { ...reqConfig, headers: { ...reqConfig?.headers, "If-None-Match": undefined } });
+      if (generation !== cacheGeneration) return revalidateMetadata(reqConfig);
+    }
+    if (response.status === 304 && cached) return asAxiosOk("/metadata", cached, reqConfig);
+    if (response.status === 200 && isNonEmptyMetadata(response.data)) {
+      if (cached && metadataRevision(cached) !== metadataRevision(response.data)) await clearApiCache();
+      await writeEntry(id, key, response.data, cacheGeneration);
+    }
+    return response;
+  }).finally(() => {
+    if (coalesce && inflight.get(id) === request) inflight.delete(id);
+  });
+  if (coalesce) inflight.set(id, request);
   return request;
 }
 
@@ -486,6 +530,7 @@ async function cachedPublicGet(
   url: string,
   reqConfig?: AxiosRequestConfig,
 ): Promise<AxiosResponse> {
+  const generation = cacheGeneration;
   const id = entryId(kind, logicalKey);
   const hit = await readEntry(id, logicalKey);
   if (hit != null) return asAxiosOk(url, hit, reqConfig);
@@ -497,10 +542,10 @@ async function cachedPublicGet(
   if (existing) return existing;
 
   const request = api.get(url, reqConfig).then(async response => {
-    if (response.status === 200) await writeEntry(id, logicalKey, response.data);
+    if (response.status === 200) await writeEntry(id, logicalKey, response.data, generation);
     return response;
   }).finally(() => {
-    if (canCoalesce) inflight.delete(id);
+    if (canCoalesce && inflight.get(id) === request) inflight.delete(id);
   });
   if (canCoalesce) inflight.set(id, request);
   return request;
@@ -563,11 +608,12 @@ export async function cachedAutocomplete(
   params: AutocompleteParams,
   reqConfig?: AxiosRequestConfig,
 ): Promise<AxiosResponse> {
+  const generation = cacheGeneration;
   const logicalKey = autocompleteKey(path, params);
   const id = entryId("autocomplete", logicalKey);
   const hit = readMemoryEntry(id, logicalKey);
   if (hit != null) return asAxiosOk(path, hit, reqConfig);
   const response = await api.get(path, { ...reqConfig, params: { ...reqConfig?.params, ...params } });
-  if (response.status === 200) writeMemoryEntry(id, logicalKey, response.data, AUTOCOMPLETE_TTL_MS);
+  if (response.status === 200 && generation === cacheGeneration) writeMemoryEntry(id, logicalKey, response.data, AUTOCOMPLETE_TTL_MS);
   return response;
 }

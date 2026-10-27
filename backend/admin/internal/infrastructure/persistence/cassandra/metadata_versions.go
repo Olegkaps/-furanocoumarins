@@ -23,6 +23,7 @@ type MetadataVersion struct {
 	CreatedBy  string            `json:"created_by"`
 	Provenance string            `json:"provenance"`
 	Published  bool              `json:"published"`
+	Applied    bool              `json:"applied,omitempty"`
 }
 
 const metadataLock int64 = 684321091
@@ -64,7 +65,7 @@ func (s *Store) MetadataVersions(ctx context.Context) ([]MetadataVersion, error)
 	}
 	return out, rows.Err()
 }
-func (s *Store) SaveMetadata(ctx context.Context, base int64, document metadata.Document, actor string) (MetadataVersion, error) {
+func (s *Store) SaveMetadata(ctx context.Context, base int64, document metadata.Document, actor string, applyTarget ...*MetadataApplyTarget) (MetadataVersion, error) {
 	if s == nil || s.db == nil {
 		return MetadataVersion{}, ErrNotConfigured
 	}
@@ -83,6 +84,11 @@ func (s *Store) SaveMetadata(ctx context.Context, base int64, document metadata.
 		return MetadataVersion{}, err
 	}
 	defer func() { _ = tx.Rollback() }() // Preserve the operation error; after commit the transaction is already closed.
+	if len(applyTarget) > 0 {
+		if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(684321090)`); err != nil {
+			return MetadataVersion{}, err
+		}
+	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, metadataLock); err != nil {
 		return MetadataVersion{}, err
 	}
@@ -93,11 +99,42 @@ func (s *Store) SaveMetadata(ctx context.Context, base int64, document metadata.
 	if latest != base {
 		return MetadataVersion{}, ErrMetadataConflict
 	}
+	var active *Table
+	if len(applyTarget) > 0 {
+		check, table, err := checkMetadataApply(ctx, tx, document)
+		if err != nil {
+			return MetadataVersion{}, err
+		}
+		target := applyTarget[0]
+		if target == nil || check.ActiveTable == nil || !target.Timestamp.Equal(check.ActiveTable.Timestamp) || target.MetadataVersion != check.ActiveTable.MetadataVersion {
+			check.CanApply = false
+			check.Reasons = append(check.Reasons, "The active dataset or its metadata changed; check compatibility again.")
+		}
+		if !check.CanApply {
+			return MetadataVersion{}, &MetadataApplyError{Check: check}
+		}
+		active = table
+	}
 	v, err := scanMetadata(tx.QueryRowContext(ctx, `INSERT INTO chemdb.metadata_versions(document,created_by,provenance,published,metadata_storage_version) VALUES($1,$2,'admin',true,1) RETURNING version,document,created_at,created_by,provenance,published`, string(raw), actor))
 	if err != nil {
 		return v, err
 	}
-	return v, tx.Commit()
+	if active != nil {
+		if err := refreshAppliedMetadata(ctx, tx, active, document); err != nil {
+			return MetadataVersion{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE chemdb.tables SET metadata_version=$1 WHERE created_at=$2`, v.Version, active.Timestamp); err != nil {
+			return MetadataVersion{}, err
+		}
+		v.Applied = true
+	}
+	if err := tx.Commit(); err != nil {
+		return MetadataVersion{}, err
+	}
+	if v.Applied {
+		s.WarmAutocomplete()
+	}
+	return v, nil
 }
 
 // BackfillMetadata versions existing definitions without modifying scientific

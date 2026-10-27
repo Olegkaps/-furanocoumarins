@@ -265,9 +265,26 @@ Definition semantics, version IDs, dataset pins and scientific rows are preserve
 See the [metadata upgrade procedure](deploy/swarm/README.md#one-time-metadata-storage-upgrade)
 before deployment.
 
-Publish updated metadata and reimport the workbook to apply newly edited display
-settings to a dataset. Hidden columns retain their settings but do not appear
-in these views.
+Publishing metadata affects future imports by default. To update the active
+dataset without reimporting, enable **apply updates to current tables** in the
+editor (off by default). The editor checks compatibility automatically before
+selecting the option. Save the new version to apply it. Compatible changes
+include labels, descriptions, examples, links, display/search settings, counting
+columns and generated search fields. Changes to physical columns, types, keys,
+joins, defaults or classification/structure semantics require a reimport.
+Hidden columns retain their settings but do not appear in these views.
+
+Admin API: `POST /metadata-versions/check-apply` accepts a `document` object and
+returns `can_apply`, `reasons`, and the current `active_table` when one exists.
+`POST /metadata-versions` accepts optional `apply` (default `false`). Applying
+requires `apply_target` with the checked table's `timestamp` and
+`metadata_version`, in addition to the normal `base_version` and `document`.
+Saving rechecks compatibility and the active target transactionally; a conflict
+publishes nothing. A successful apply publishes an immutable version and repins
+the active dataset without rewriting scientific rows or changing its identity.
+Autocomplete may briefly return retryable Busy while its new metadata generation
+warms. Metadata ETags revalidate browser caches, and chemical fingerprints are
+unaffected.
 
 **Frontend:**
 - `VITE_REACT_APP_BACKEND_SOURCE` — backend API base URL (used as `BASE_URL` in [frontend/src/config.tsx](frontend/src/config.tsx)). Must be set at build/run time for the frontend to call the API.

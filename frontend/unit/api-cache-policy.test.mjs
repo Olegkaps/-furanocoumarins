@@ -25,7 +25,7 @@ test("structured metadata deployment ignores persisted legacy search and metadat
     ["fuco-api-cache:v2:metadata:66225340", JSON.stringify({ ...JSON.parse(legacy), key: "metadata" })],
     ["fuco-api-cache:v2:s:f212ba4c", JSON.stringify({ ...JSON.parse(legacy), key: "entity-groups-v1:names = 'x'" })],
   ]);
-  const fresh = { metadata: [{ column: "names", data_type: "text" }], data: [{ names: "x" }] };
+  const fresh = { metadata: [{ column: "names", data_type: "text" }], data: [{ names: "x" }], timestamp: "dataset", metadata_version: 1 };
   let metadataCalls = 0;
   let searchCalls = 0;
   try {
@@ -37,13 +37,16 @@ test("structured metadata deployment ignores persisted legacy search and metadat
       key: index => [...stored.keys()][index] ?? null,
       get length() { return stored.size; },
     };
-    api.get = async () => { metadataCalls += 1; return { status: 200, data: fresh }; };
+    api.get = async (_url, options) => {
+      metadataCalls += 1;
+      return options?.headers?.["If-None-Match"] === '"dataset:1"' ? { status: 304 } : { status: 200, data: fresh };
+    };
     api.post = async () => { searchCalls += 1; return { status: 200, data: fresh }; };
     assert.deepEqual((await cache.cachedGet("/metadata")).data, fresh);
     assert.deepEqual((await cache.cachedSearch("names = 'x'")).data, fresh);
     await cache.cachedGet("/metadata");
     await cache.cachedSearch("names = 'x'");
-    assert.equal(metadataCalls, 1);
+    assert.equal(metadataCalls, 4, "metadata is conditionally revalidated before reusing search results");
     assert.equal(searchCalls, 1);
   } finally {
     await cache.clearApiCache();
@@ -92,10 +95,12 @@ test("explicit public cache endpoints use exact keys while autocomplete stays me
 
 test("large Unicode comparison searches use POST with the query only in JSON", async () => {
   const originalPost = api.post;
+  const originalGet = api.get;
   const calls = [];
   const query = `название = 'дягиль' AND ${"(names = 'x') OR ".repeat(2000)}names = 'y'`;
   try {
     await cache.clearApiCache();
+    api.get = async () => ({ status: 200, data: { timestamp: "dataset", metadata_version: 1, metadata: [{ column: "names", data_type: "text" }] } });
     api.post = async (url, body, options) => {
       calls.push({ url, body, options });
       return { status: 200, data: { metadata: [], data: [{ id: "hit" }] } };
@@ -108,6 +113,7 @@ test("large Unicode comparison searches use POST with the query only in JSON", a
     assert.deepEqual(calls[0].options, {});
   } finally {
     api.post = originalPost;
+    api.get = originalGet;
     await cache.clearApiCache();
   }
 });
@@ -163,7 +169,88 @@ test("taxon cache keys cannot outlive a changed active metadata timestamp", asyn
 test("TaxonPage obtains its dataset identity fresh before reading a cached taxon", async () => {
   const page = await readFile(new URL("../src/TaxonPage/TaxonomyPage.tsx", import.meta.url), "utf8");
   assert.match(page, /api\.get<MetadataResponse>\("\/metadata", \{ params: \{ taxon_cache_key: Date\.now\(\) \} \}\)/);
-  assert.match(page, /cachedTaxon\(rank, name, data\.timestamp\)/);
+  assert.match(page, /cachedTaxon\(rank, name, `\$\{data\.timestamp\}:\$\{data\.metadata_version \?\? 0\}`\)/);
+});
+
+test("metadata ETags preserve cached searches until another admin changes the active pin", async () => {
+  const originalGet = api.get;
+  const originalPost = api.post;
+  let pin = 1;
+  let searches = 0;
+  const conditions = [];
+  try {
+    await cache.clearApiCache();
+    api.get = async (_url, options) => {
+      conditions.push(options?.headers?.["If-None-Match"]);
+      return options?.headers?.["If-None-Match"] === `"dataset:${pin}"`
+        ? { status: 304 }
+        : { status: 200, data: { timestamp: "dataset", metadata_version: pin, metadata: [{ column: "names", data_type: "text" }] } };
+    };
+    api.post = async () => ({ status: 200, data: { data: [{ revision: pin, request: ++searches }] } });
+    assert.equal((await cache.cachedSearch("same query")).data.data[0].revision, 1);
+    await cache.cachedSearch("same query");
+    assert.equal(searches, 1);
+    pin = 2;
+    assert.equal((await cache.cachedSearch("same query")).data.data[0].revision, 2);
+    await cache.cachedSearch("same query");
+    assert.equal(searches, 2);
+    assert.deepEqual(conditions, [undefined, '"dataset:1"', '"dataset:1"', '"dataset:2"']);
+  } finally {
+    api.get = originalGet;
+    api.post = originalPost;
+    await cache.clearApiCache();
+  }
+});
+
+test("clearing caches fences old searches without deleting a newer in-flight request", async () => {
+  const originalGet = api.get;
+  const originalPost = api.post;
+  const pending = [];
+  const settle = async count => {
+    for (let attempt = 0; pending.length < count && attempt < 20; attempt++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(pending.length, count);
+  };
+  try {
+    await cache.clearApiCache();
+    api.get = async () => ({ status: 200, data: { timestamp: "dataset", metadata_version: 1, metadata: [{ column: "names", data_type: "text" }] } });
+    api.post = () => new Promise(resolve => pending.push(resolve));
+    const old = cache.cachedSearch("same query");
+    await settle(1);
+    await cache.clearApiCache();
+    const fresh = cache.cachedSearch("same query");
+    await settle(2);
+    pending[0]({ status: 200, data: { data: [{ value: "old" }] } });
+    await old;
+    const coalesced = cache.cachedSearch("same query");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(pending.length, 2);
+    pending[1]({ status: 200, data: { data: [{ value: "new" }] } });
+    assert.equal((await fresh).data.data[0].value, "new");
+    assert.equal((await coalesced).data.data[0].value, "new");
+    assert.equal((await cache.cachedSearch("same query")).data.data[0].value, "new");
+  } finally {
+    api.get = originalGet;
+    api.post = originalPost;
+    await cache.clearApiCache();
+  }
+});
+
+test("a metadata 304 without a cached document retries without a conditional header", async () => {
+  const originalGet = api.get;
+  let calls = 0;
+  const fresh = { timestamp: "dataset", metadata_version: 2, metadata: [{ column: "names", data_type: "text" }] };
+  try {
+    await cache.clearApiCache();
+    api.get = async (_url, options) => {
+      assert.equal(options?.headers?.["If-None-Match"], undefined);
+      return ++calls === 1 ? { status: 304 } : { status: 200, data: fresh };
+    };
+    assert.deepEqual((await cache.cachedGet("/metadata")).data, fresh);
+    assert.equal(calls, 2);
+  } finally {
+    api.get = originalGet;
+    await cache.clearApiCache();
+  }
 });
 
 test("page and About invalidation remove only their exact public resource", async () => {

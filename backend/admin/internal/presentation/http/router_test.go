@@ -126,7 +126,7 @@ func TestEveryDomainMutationDeniesAuthenticatedNonAdmin(t *testing.T) {
 		{fiber.MethodPost, "/create-table"}, {fiber.MethodPost, "/make-table-active/not-a-time"},
 		{fiber.MethodGet, "/table-imports/not-an-import"},
 		{fiber.MethodGet, "/metadata-versions"}, {fiber.MethodGet, "/metadata-versions/latest"}, {fiber.MethodPost, "/metadata-versions"},
-		{fiber.MethodPost, "/metadata-versions/validate"},
+		{fiber.MethodPost, "/metadata-versions/validate"}, {fiber.MethodPost, "/metadata-versions/check-apply"},
 		{fiber.MethodDelete, "/table/not-a-time"}, {fiber.MethodDelete, "/tables"},
 		{fiber.MethodPut, "/bibtex"}, {fiber.MethodPut, "/pages/about"}, {fiber.MethodPut, "/admin/about/pages"},
 		{fiber.MethodPut, "/taxa/0/availability"},
@@ -145,7 +145,7 @@ func TestMetadataAdministrationRejectsAnonymousRequests(t *testing.T) {
 	container, err := app.New(app.Options{EnvType: "TEST", AuthMaster: &routeAuth{admin: true}})
 	require.NoError(t, err)
 	application := presentation.NewApp(container)
-	for _, target := range []struct{ method, path string }{{fiber.MethodGet, "/metadata-versions"}, {fiber.MethodGet, "/metadata-versions/latest"}, {fiber.MethodPost, "/metadata-versions"}, {fiber.MethodPost, "/metadata-versions/validate"}} {
+	for _, target := range []struct{ method, path string }{{fiber.MethodGet, "/metadata-versions"}, {fiber.MethodGet, "/metadata-versions/latest"}, {fiber.MethodPost, "/metadata-versions"}, {fiber.MethodPost, "/metadata-versions/validate"}, {fiber.MethodPost, "/metadata-versions/check-apply"}} {
 		resp, err := application.Test(httptest.NewRequest(target.method, target.path, nil))
 		require.NoError(t, err)
 		require.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)

@@ -16,7 +16,7 @@ import (
 
 // SearchEntityGroups resolves only count identities returned by this search.
 // A missing legacy source catalog leaves the existing search response intact.
-func (s *Store) SearchEntityGroups(ctx context.Context, timestamp time.Time, data []map[string]any) (map[string]domainsearch.EntityGroup, error) {
+func (s *Store) SearchEntityGroups(ctx context.Context, version domainsearch.TableVersion, data []map[string]any) (map[string]domainsearch.EntityGroup, error) {
 	if s == nil || s.db == nil || len(data) == 0 {
 		return nil, nil
 	}
@@ -24,7 +24,7 @@ func (s *Store) SearchEntityGroups(ctx context.Context, timestamp time.Time, dat
 	if err != nil {
 		return nil, err
 	}
-	if !table.Timestamp.Equal(timestamp) {
+	if !tableVersion(table).Equal(version) {
 		return nil, fmt.Errorf("active dataset changed; retry search")
 	}
 	keys, err := s.EntityCountColumns(ctx, table)
@@ -83,7 +83,7 @@ func (s *Store) SearchEntityGroups(ctx context.Context, timestamp time.Time, dat
 	if err != nil {
 		return nil, err
 	}
-	if !latest.Timestamp.Equal(timestamp) {
+	if !tableVersion(latest).Equal(version) {
 		return nil, fmt.Errorf("active dataset changed; retry search")
 	}
 	return groups, nil

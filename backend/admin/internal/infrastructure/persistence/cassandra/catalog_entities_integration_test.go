@@ -88,7 +88,7 @@ func TestChemicalStereoisomersPinnedMetadataCountsOriginalIDsAndUnjoinedFamily(t
 	require.True(t, blankCounts.Items[0].HasObservations, "observations exist even without species or references")
 	require.Zero(t, blankCounts.Items[0].SpeciesCount)
 	require.Zero(t, blankCounts.Items[0].PublicationCount)
-	groups, err := store.SearchEntityGroups(context.Background(), stamp, []map[string]any{{"family_id": "c0"}, {"family_id": "c0"}})
+	groups, err := store.SearchEntityGroups(context.Background(), tableVersion(table), []map[string]any{{"family_id": "c0"}, {"family_id": "c0"}})
 	require.NoError(t, err)
 	require.Equal(t, "c0", groups["chemical"].Items[0]["chemical_id"])
 	require.Equal(t, "canonical", groups["chemical"].Items[0]["name"])

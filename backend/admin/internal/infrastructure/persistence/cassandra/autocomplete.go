@@ -16,10 +16,10 @@ import (
 )
 
 // A persisted generation makes bibliography invalidation work across replicas.
-// Dataset identity is read on every request; immutable imports need no TTL.
+// Dataset and metadata identity are read on every request; no TTL is needed.
 func (s *Store) autocompleteVersion(ctx context.Context) (string, string, string, error) {
 	var data, meta, key string
-	err := s.db.QueryRowContext(ctx, `SELECT table_data,table_meta,created_at::text || ':' || version || ':' || (SELECT generation::text FROM chemdb.autocomplete_generation WHERE id=1) FROM chemdb.tables WHERE is_active AND is_ok`).Scan(&data, &meta, &key)
+	err := s.db.QueryRowContext(ctx, `SELECT table_data,table_meta,created_at::text || ':' || version || ':' || COALESCE(metadata_version,0)::text || ':' || (SELECT generation::text FROM chemdb.autocomplete_generation WHERE id=1) FROM chemdb.tables WHERE is_active AND is_ok`).Scan(&data, &meta, &key)
 	return data, meta, key, err
 }
 func (s *Store) Autocomplete(ctx context.Context, value string, columns []string, limit int, searchScope ...bool) ([]autocomplete.Suggestion, error) {
@@ -203,7 +203,7 @@ func (s *Store) autocompleteTarget(ctx context.Context, stamp *time.Time) (strin
 		return s.autocompleteVersion(ctx)
 	}
 	var data, meta, key string
-	err := s.db.QueryRowContext(ctx, `SELECT table_data,table_meta,created_at::text || ':' || version || ':' || (SELECT generation::text FROM chemdb.autocomplete_generation WHERE id=1) FROM chemdb.tables WHERE created_at=$1`, *stamp).Scan(&data, &meta, &key)
+	err := s.db.QueryRowContext(ctx, `SELECT table_data,table_meta,created_at::text || ':' || version || ':' || COALESCE(metadata_version,0)::text || ':' || (SELECT generation::text FROM chemdb.autocomplete_generation WHERE id=1) FROM chemdb.tables WHERE created_at=$1`, *stamp).Scan(&data, &meta, &key)
 	return data, meta, key, err
 }
 

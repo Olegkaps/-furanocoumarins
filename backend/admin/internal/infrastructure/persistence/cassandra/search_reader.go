@@ -76,11 +76,13 @@ func (r *SearchReader) FetchMetadata(c *fiber.Ctx) (*domainsearch.MetadataRespon
 	if err != nil {
 		return nil, err
 	}
+	version := tableVersion(activeTable)
 	return &domainsearch.MetadataResponse{
 		Metadata:               runtimeColumns,
 		GeneratedSearchColumns: generated,
 		TableTimestamp:         activeTable.Timestamp,
-		TableVersion:           tableVersion(activeTable),
+		MetadataVersion:        version.MetadataVersion,
+		TableVersion:           version,
 	}, nil
 }
 
@@ -93,7 +95,7 @@ func (r *SearchReader) FetchSearchData(
 	if err != nil {
 		return nil, err
 	}
-	if !sameTableVersion(active, version) {
+	if !active.Equal(version) {
 		return nil, fmt.Errorf("active dataset changed; retry search")
 	}
 	if r.store.db == nil {
@@ -159,11 +161,11 @@ func (r *SearchReader) FetchSearchData(
 }
 
 func tableVersion(table *Table) domainsearch.TableVersion {
-	return domainsearch.TableVersion{Timestamp: table.Timestamp, Version: table.Version, TableData: table.TableData}
-}
-
-func sameTableVersion(left, right domainsearch.TableVersion) bool {
-	return left.Timestamp.Equal(right.Timestamp) && left.Version == right.Version && left.TableData == right.TableData
+	version := domainsearch.TableVersion{Timestamp: table.Timestamp, Version: table.Version, TableData: table.TableData}
+	if table.MetadataVersion != nil {
+		version.MetadataVersion = *table.MetadataVersion
+	}
+	return version
 }
 
 func toDomainColumnMeta(columns []*ColumnMeta, document metadata.Document) ([]domainsearch.ColumnMeta, error) {

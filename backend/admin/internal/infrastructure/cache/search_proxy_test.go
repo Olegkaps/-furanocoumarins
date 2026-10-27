@@ -52,7 +52,6 @@ func TestSearchReaderProxyMetadataCachePositive(t *testing.T) {
 		},
 	}
 	proxy := cache.NewSearchReaderProxy(inner, time.Hour)
-	proxy.SetActiveVersion(version)
 
 	first, err := proxy.FetchMetadata(nil)
 	require.NoError(t, err)
@@ -74,7 +73,6 @@ func TestSearchReaderProxySearchCachePositive(t *testing.T) {
 		searchData: []map[string]any{{"name": "alice"}},
 	}
 	proxy := cache.NewSearchReaderProxy(inner, time.Hour)
-	proxy.SetActiveVersion(version)
 
 	_, err := proxy.FetchSearchData(nil, version, "name = 'alice'", "name")
 	require.NoError(t, err)
@@ -95,7 +93,6 @@ func TestSearchReaderProxyIgnoresSelectColumnOrder(t *testing.T) {
 		searchData: []map[string]any{{"name": "alice", "surname": "x"}},
 	}
 	proxy := cache.NewSearchReaderProxy(inner, time.Hour)
-	proxy.SetActiveVersion(version)
 
 	_, err := proxy.FetchSearchData(nil, version, "name = 'alice'", "name, surname")
 	require.NoError(t, err)
@@ -126,11 +123,9 @@ func TestSearchReaderProxySwitchBackAndForthPreservesCache(t *testing.T) {
 	}
 	proxy := cache.NewSearchReaderProxy(inner, time.Hour)
 
-	proxy.SetActiveVersion(versionA)
 	_, err := proxy.FetchMetadata(nil)
 	require.NoError(t, err)
 
-	proxy.SetActiveVersion(versionB)
 	inner.version = versionB
 	inner.metadata = &domainsearch.MetadataResponse{
 		Metadata:       []domainsearch.ColumnMeta{{Column: "id", DataType: "text", PrimaryKey: true}},
@@ -140,11 +135,43 @@ func TestSearchReaderProxySwitchBackAndForthPreservesCache(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "id", resultB.Metadata[0].Column)
 
-	proxy.SetActiveVersion(versionA)
+	inner.version = versionA
 	resultA, err := proxy.FetchMetadata(nil)
 	require.NoError(t, err)
 	assert.Equal(t, "name", resultA.Metadata[0].Column)
 	assert.Equal(t, 2, inner.metadataCalls)
+}
+
+func TestSearchReaderProxyObservesMetadataRepinWithoutLocalRefresh(t *testing.T) {
+	version := domainsearch.TableVersion{Timestamp: time.Now(), Version: "v2", TableData: "chemdb.data", MetadataVersion: 1}
+	inner := &stubSearchReader{
+		version:    version,
+		metadata:   &domainsearch.MetadataResponse{Metadata: []domainsearch.ColumnMeta{{Column: "name", Name: "Original"}}},
+		searchData: []map[string]any{{"name": "original"}},
+	}
+	proxy := cache.NewSearchReaderProxy(inner, time.Hour)
+	_, err := proxy.FetchMetadata(nil)
+	require.NoError(t, err)
+	_, err = proxy.FetchSearchData(nil, version, "", "name")
+	require.NoError(t, err)
+
+	// Another replica applies metadata without changing the scientific dataset.
+	inner.version.MetadataVersion = 2
+	inner.metadata = &domainsearch.MetadataResponse{Metadata: []domainsearch.ColumnMeta{{Column: "name", Name: "Updated"}}}
+	inner.searchData = []map[string]any{{"name": "updated"}}
+	_, err = proxy.FetchSearchData(nil, version, "", "name")
+	require.ErrorContains(t, err, "active dataset changed")
+	updated, err := proxy.FetchMetadata(nil)
+	require.NoError(t, err)
+	require.Equal(t, "Updated", updated.Metadata[0].Name)
+	active, err := proxy.ActiveTableVersion(nil)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), active.MetadataVersion)
+	rows, err := proxy.FetchSearchData(nil, active, "", "name")
+	require.NoError(t, err)
+	require.Equal(t, "updated", rows[0]["name"])
+	require.Equal(t, 2, inner.metadataCalls)
+	require.Equal(t, 2, inner.searchCalls)
 }
 
 func TestSearchReaderProxyDifferentTableVersionUsesDifferentCacheKey(t *testing.T) {
@@ -161,11 +188,9 @@ func TestSearchReaderProxyDifferentTableVersionUsesDifferentCacheKey(t *testing.
 	}
 	proxy := cache.NewSearchReaderProxy(inner, time.Hour)
 
-	proxy.SetActiveVersion(versionA)
 	_, err := proxy.FetchMetadata(nil)
 	require.NoError(t, err)
 
-	proxy.SetActiveVersion(versionB)
 	inner.version = versionB
 	inner.metadata = &domainsearch.MetadataResponse{
 		Metadata:       []domainsearch.ColumnMeta{{Column: "id", DataType: "text", PrimaryKey: true}},
@@ -192,7 +217,6 @@ func TestSearchReaderProxyTTLExpiresNegative(t *testing.T) {
 		},
 	}
 	proxy := cache.NewSearchReaderProxy(inner, 20*time.Millisecond)
-	proxy.SetActiveVersion(version)
 
 	_, err := proxy.FetchMetadata(nil)
 	require.NoError(t, err)
