@@ -1,4 +1,5 @@
 import DataMeta from "./DataMeta";
+import { detailSetValues, entityDetailRow, rememberDetailSet } from "./entityDetailValues";
 import type { RuntimeMetadataColumn } from "../shared/runtimeMetadata";
 import { metadataViewApplies, orderMetadataColumns } from "../shared/metadataViews";
 
@@ -16,7 +17,7 @@ export function detailMeta(item: Metadata): DataMeta {
   const classificationTag = !classification ? null : !classification.tag || classification.tag === "default" ? "original" : classification.tag;
   const rendered = item.link_template ? "link" : classification ? "clas" : item.smiles ? "smiles" : item.reference ? "reference" : "";
   return new DataMeta(rendered, item.column, item.name, item.description, item.link_template ?? "", item.domain === "chemical" ? "chemical" : item.domain === "species" || classification ? "specie" : "ignore", {
-    isListName: item.list_name, classificationLevel, classificationTag,
+    isSet: item.data_type === "set", isListName: item.list_name, classificationLevel, classificationTag,
     showOnChemicalPage: metadataViewApplies(item, "show_on_chemical_page"),
     showOnSpeciesPage: metadataViewApplies(item, "show_on_species_page"),
     isPrimary: item.primary_key, isKeyColumn: item.primary_key, hidden: item.hidden,
@@ -35,7 +36,7 @@ export type SourceEntityRecord = { kind: "chemicals" | "species"; primary_column
 export function sourceEntityPageDetails(record: SourceEntityRecord, kind: "chemical" | "species"): { meta: DataMeta[]; row: Map<string, string> } | null {
   const view = entityViews[kind];
   const meta = orderMetadataColumns(record.columns.filter(column => metadataViewApplies(column, view)), view).map(detailMeta);
-  const row = new Map(Object.entries(record.item).map(([name, value]) => [name, Array.isArray(value) ? value.join(", ") : String(value ?? "")]));
+  const row = entityDetailRow(record.item);
   return meta.some(column => {
     const value = row.get(column.name) ?? "";
     return value.trim() !== "" && value.replaceAll(" ", "") !== "NoValue";
@@ -110,7 +111,7 @@ export function rowFromEntitySearch(response: SearchResponse, identityColumn: st
   const merged = new Map<string, string>();
   let identity: string | undefined;
   for (const source of response.data) {
-    const row = new Map(Object.entries(source).map(([key, value]) => [key, Array.isArray(value) ? value.join(", ") : String(value ?? "")]));
+    const row = entityDetailRow(source);
     const nextIdentity = row.get(identityColumn);
     if (nextIdentity === undefined || (identity !== undefined && identity !== nextIdentity)) return null;
     identity = nextIdentity;
@@ -118,7 +119,8 @@ export function rowFromEntitySearch(response: SearchResponse, identityColumn: st
       const existing = merged.get(key);
       if (existing === undefined || isBlank(existing)) {
         merged.set(key, value);
-      } else if (!isBlank(value) && existing !== value) {
+        rememberDetailSet(merged, key, detailSetValues(row, key));
+      } else if (!isBlank(value) && (existing !== value || JSON.stringify(detailSetValues(merged, key)) !== JSON.stringify(detailSetValues(row, key)))) {
         return null;
       }
     }
@@ -139,8 +141,9 @@ export function mergeEntityPageRows(responses: SearchResponse[], identityColumn:
     identity = nextIdentity;
     for (const [key, value] of row) {
       const existing = merged.get(key);
-      if (existing !== undefined && existing !== value) return null;
+      if (existing !== undefined && (existing !== value || JSON.stringify(detailSetValues(merged, key)) !== JSON.stringify(detailSetValues(row, key)))) return null;
       merged.set(key, value);
+      rememberDetailSet(merged, key, detailSetValues(row, key));
     }
   }
   return identity === undefined ? null : merged;

@@ -17,7 +17,9 @@ import { isEmpty } from "../shared/api";
 import { Container, ScrollableContainer } from "../shared/ui";
 import config from "../config";
 import DataMeta from "./DataMeta";
+import { entityDetailRow, rememberDetailSet } from "./entityDetailValues";
 import { EntityDetailTable } from "./EntityDetailTable";
+import { MetadataCell } from "./MetadataCell";
 import DataRows from "./RowsData";
 import { type CountMode } from "./PhylogeneticTree";
 import { InfoTip } from "../shared/ui/InfoTip";
@@ -121,7 +123,7 @@ function groupingFromResponses(responses: Array<{ entity_groups?: EntityGroups }
       });
       for (const item of group.items) {
         const id = rowValue(item[group.primary_column]).trim();
-        if (id && !representatives[kind].has(id)) representatives[kind].set(id, new Map(Object.entries(item).map(([key, value]) => [key, rowValue(value)])));
+        if (id && !representatives[kind].has(id)) representatives[kind].set(id, entityDetailRow(item));
       }
     }
   }
@@ -360,12 +362,17 @@ export function rowsFromResponseData(
       const isSpeciesEntityColumn = m.is_specie || ((m.is_primary || m.is_key_column) && m.entity_kind === "specie");
       if (isChemicalEntityColumn || m.name === chemicalCountKey) {
         chem_row.set(m.name, item);
+        rememberDetailSet(chem_row, m.name, rawItem);
         if (isChemicalEntityColumn) chemicalIdentity.push([m.name, rawItem]);
       } else if (isSpeciesEntityColumn || m.name === speciesCountKey) {
         specie_row.set(m.name, item);
+        rememberDetailSet(specie_row, m.name, rawItem);
         if (isSpeciesEntityColumn) speciesIdentity.push([m.name, rawItem]);
       }
-      else value_row.set(m.name, item);
+      else {
+        value_row.set(m.name, item);
+        rememberDetailSet(value_row, m.name, rawItem);
+      }
     });
     const key = resultGroupIdentity(chemicalIdentity, speciesIdentity);
     if (!map.has(key)) {
@@ -623,7 +630,7 @@ function ResultTableHead({
   );
 }
 
-function ResultTableBody({
+export function ResultTableBody({
   rows,
   meta,
   articleSeriesColors,
@@ -640,12 +647,11 @@ function ResultTableBody({
           data-row-species={row.specie}
           data-row-chemical={row.chemical}
         >
-          {meta.map((meta_val, ind) => {
+          {meta.map((meta_val) => {
             if (meta_val.is_grouping || meta_val.is_ignore) {
               return <></>;
             }
             const isRef = meta_val.type === "reference";
-            const raw = row.values.get(meta_val.name);
             return (
               <td
                 key={meta_val.name}
@@ -656,12 +662,10 @@ function ResultTableBody({
                   textAlign: isRef ? "left" : undefined,
                 }}
               >
-                {isRef && articleSeriesColors && articleSeriesColors.size > 0
-                  ? renderReferenceWithSeriesDots(
-                      raw ?? "",
-                      articleSeriesColors,
-                    )
-                  : meta[ind].render(raw)}
+                <MetadataCell column={meta_val} row={row.values}
+                  renderValue={isRef && articleSeriesColors?.size
+                    ? value => renderReferenceWithSeriesDots(value, articleSeriesColors)
+                    : undefined} />
               </td>
             );
           })}

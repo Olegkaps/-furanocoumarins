@@ -9,11 +9,15 @@ import { createServer } from "vite";
 const server = await createServer({
   root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
   server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom",
+  plugins: [{ name: "citation-host-fixture", transform(code, id) {
+    if (id.endsWith("/shared/ui/CitationPopover.tsx")) return `${code}\nexport { citationPopoverHost };`;
+  } }],
 });
 after(() => server.close());
 const { entityPageColumns, entityPageProjectionChunks, fetchEntityPageDetails, mergeEntityPageRows, rowFromEntitySearch, sourceEntityPageDetails } = await server.ssrLoadModule("/src/SearchApp/entityPageDetails.ts");
 const { EntityDetailTable, classificationRowsForSource } = await server.ssrLoadModule("/src/SearchApp/EntityDetailTable.tsx");
 const { ChemicalFamilyPanel } = await server.ssrLoadModule("/src/SubstancePage/SubstancePage.tsx");
+const { citationPopoverHost } = await server.ssrLoadModule("/src/shared/ui/CitationPopover.tsx");
 const view = (apply = false, order = 1) => ({ apply, order });
 const settings = (options = {}) => ({ search: view(), show_in_results: view(), show_on_chemical_page: view(), show_on_species_page: view(), ...options });
 
@@ -224,4 +228,119 @@ test("species details use one global classification source with original fallbac
   assert.doesNotMatch(html, />Pimpinelleae</);
   assert.deepEqual(classificationRowsForSource(entityPageColumns(metadata, "species"), "powo").map(column => column.name), ["family_powo", "tribe_original"]);
   assert.deepEqual(classificationRowsForSource(entityPageColumns(metadata, "species"), "pimenov").map(column => column.name), ["family_original", "tribe_pimenov"]);
+});
+
+test("entity details expose complete set members in a separate native popover", () => {
+  const longMember = `O'Brien, ${"long radical ".repeat(30)}`;
+  const columns = [
+    { column: "radicals", name: "Radicals", data_type: "set", domain: "chemical", ...settings({ show_on_chemical_page: view(true) }) },
+    { column: "note", name: "Note", data_type: "text", domain: "chemical", ...settings({ show_on_chemical_page: view(true) }) },
+  ];
+  const details = sourceEntityPageDetails({ kind: "chemicals", primary_column: "id", columns, item: { id: "fuco0167", radicals: ["glycoside", "isoprenoxy", "methoxy", longMember], note: "scalar, still scalar" } }, "chemical");
+  const html = renderToStaticMarkup(createElement(EntityDetailTable, { ...details, hideEmpty: true }));
+  assert.match(html, /aria-haspopup="dialog" aria-expanded="false"[^>]*>4 items<\/button>/);
+  assert.match(html, /popover="auto" role="dialog" aria-label="Radicals values"/);
+  assert.match(html, /popoverTargetAction="hide" aria-label="Close Radicals values"/);
+  assert.equal((html.match(/<li>/g) ?? []).length, 4);
+  assert.match(html, /<li>glycoside<\/li><li>isoprenoxy<\/li><li>methoxy<\/li>/);
+  assert.ok(html.includes(longMember.replaceAll("'", "&#x27;")));
+  assert.doesNotMatch(html, /Show full value|<details|text-overflow/);
+  assert.match(html, /scalar, still scalar/);
+  assert.equal(renderToStaticMarkup(createElement(EntityDetailTable, { ...sourceEntityPageDetails({ kind: "chemicals", primary_column: "id", columns, item: { radicals: [], note: "visible" } }, "chemical"), hideEmpty: true })).includes('popover="auto"'), false);
+});
+
+test("joined entity projections preserve set boundaries and reject flattened collisions", async () => {
+  const metadata = [{ column: "radicals", name: "Radicals", data_type: "set", domain: "chemical", ...settings({ show_on_chemical_page: view(true) }) }, { column: "id", name: "ID", data_type: "text", domain: "chemical", ...settings() }];
+  const response = { timestamp: "dataset", metadata, data: [{ id: "fuco0167", radicals: ["one, two", "three"] }] };
+  const details = await fetchEntityPageDetails({ metadata, timestamp: "dataset" }, "chemical", "id", "fuco0167", new AbortController().signal, async () => response);
+  const html = renderToStaticMarkup(createElement(EntityDetailTable, details));
+  assert.match(html, />2 items<\/button>/);
+  assert.match(html, /<li>one, two<\/li><li>three<\/li>/);
+  assert.equal(rowFromEntitySearch({ ...response, data: [...response.data, { id: "fuco0167", radicals: ["one", "two, three"] }] }, "id"), null);
+  assert.equal(mergeEntityPageRows([response, { ...response, data: [{ id: "fuco0167", radicals: ["one", "two, three"] }] }], "id", "dataset"), null);
+});
+
+test("set links preserve complete comma-containing labels and safe destinations", () => {
+  const label = `Radical, ${"long name ".repeat(20)}`;
+  const columns = [{ column: "radicals", name: "Radicals", data_type: "set", domain: "chemical", link_template: "https://example.org/radical/%s", ...settings({ show_on_chemical_page: view(true) }) }];
+  const details = sourceEntityPageDetails({ kind: "chemicals", primary_column: "id", columns, item: { radicals: [label] } }, "chemical");
+  const html = renderToStaticMarkup(createElement(EntityDetailTable, details));
+  assert.match(html, />1 item<\/button>/);
+  assert.equal((html.match(/<a /g) ?? []).length, 1);
+  assert.ok(html.includes(label));
+  assert.ok(html.includes(`href="https://example.org/radical/${encodeURIComponent(label)}"`));
+  assert.doesNotMatch(html, /Show full value|Full value|…/);
+});
+
+test("reference sets keep citation overlays inside their native popover", () => {
+  const columns = [{ column: "references", name: "References", data_type: "set", domain: "chemical", reference: true, ...settings({ show_on_chemical_page: view(true) }) }];
+  const detail = sourceEntityPageDetails({ kind: "chemicals", primary_column: "id", columns, item: { references: ["Paper2020", "Paper2021"] } }, "chemical");
+  const html = renderToStaticMarkup(createElement(EntityDetailTable, detail));
+  assert.match(html, /popover="auto" role="dialog" aria-label="References values"/);
+  assert.match(html, /class="citation-popover__trigger"[^>]*>Paper2020<\/button>/);
+  assert.match(html, /class="citation-popover__trigger"[^>]*>Paper2021<\/button>/);
+
+  const nativePopover = {};
+  assert.equal(citationPopoverHost({ closest(selector) {
+    assert.equal(selector, "[popover]");
+    return nativePopover;
+  } }), nativePopover);
+  const originalDocument = globalThis.document;
+  globalThis.document = { body: {} };
+  try {
+    assert.equal(citationPopoverHost({ closest: () => null }), document.body);
+    assert.equal(citationPopoverHost(null), document.body);
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
+
+test("result detail rows retain original set members", async () => {
+  const { rowsFromResponseData } = await server.ssrLoadModule("/src/SearchApp/ResultTable.tsx");
+  const meta = entityPageColumns([
+    { column: "id", name: "ID", data_type: "text", domain: "chemical", primary_key: true, ...settings({ show_on_chemical_page: view(true) }) },
+    { column: "radicals", name: "Radicals", data_type: "set", domain: "chemical", ...settings({ show_on_chemical_page: view(true) }) },
+  ], "chemical");
+  const rows = rowsFromResponseData([{ id: "fuco0167", radicals: ["one, two", "three"] }], meta, "id", "species");
+  const html = renderToStaticMarkup(createElement(EntityDetailTable, { meta, row: rows[0].chemical_row }));
+  assert.match(html, />2 items<\/button>/);
+  assert.match(html, /<li>one, two<\/li><li>three<\/li>/);
+});
+
+
+test("observation and entity tables share metadata set rendering without splitting scalar commas", async () => {
+  const { ResultTableBody, rowsFromResponseData } = await server.ssrLoadModule("/src/SearchApp/ResultTable.tsx");
+  const { detailMeta } = await server.ssrLoadModule("/src/SearchApp/entityPageDetails.ts");
+  const columns = [
+    { column: "custom_members", name: "Members", data_type: "set" },
+    { column: "custom_scalar", name: "Scalar", data_type: "text" },
+    { column: "custom_empty", name: "Empty", data_type: "set" },
+    { column: "custom_array", name: "Text array", data_type: "text" },
+    { column: "custom_refs", name: "References", data_type: "set", reference: true },
+    { column: "custom_link", name: "Links", data_type: "set", link_template: "https://example.org/%s" },
+  ].map(column => ({ ...column, ...settings() }));
+  const meta = columns.map(column => { const parsed = detailMeta(column); parsed.is_ignore = false; return parsed; });
+  const source = {
+    custom_members: ["one, two", "O'Brien"], custom_scalar: "scalar, untouched", custom_empty: [],
+    custom_array: ["not", "a set"], custom_refs: ["Paper2020", "Paper2021"], custom_link: ["link, with comma"],
+  };
+  const grouped = rowsFromResponseData([source], meta, "chemical", "species");
+  const row = grouped[0].value_rows[0];
+  assert.deepEqual(row.sets.get("custom_members"), ["one, two", "O'Brien"]);
+  const results = renderToStaticMarkup(createElement(MemoryRouter, {}, createElement("table", {}, createElement(ResultTableBody, {
+    meta, rows: [{ values: row, chemical: "", specie: "" }], articleSeriesColors: new Map([["Paper2020", ["#f00"]]]),
+  }))));
+  const details = renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(EntityDetailTable, { meta, row })));
+  for (const html of [results, details]) {
+    assert.equal((html.match(/popover="auto"/g) ?? []).length, 3);
+    assert.match(html, /<li>one, two<\/li><li>O&#x27;Brien<\/li>/);
+    assert.match(html, /scalar, untouched/);
+    assert.match(html, /not,a set/);
+    assert.match(html, /href="https:\/\/example.org\/link%2C%20with%20comma"/);
+    assert.match(html, /citation-popover__trigger[^>]*>Paper2020<\/button>/);
+  }
+  assert.match(results, /class="ref-series-dots"/);
+  assert.match(results, /background:#f00/);
+  assert.doesNotMatch(details, /class="ref-series-dots"/);
 });

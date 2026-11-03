@@ -14,7 +14,7 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom",
   esbuild: { jsx: "automatic" },
   plugins: [{ name: "metadata-order-controls-fixture", transform(code, id) {
-    if (id.endsWith("/Admin/MetadataPreview.tsx")) return `${code}\nexport { ColumnOrderControls, ReorderColumnsContext, ColumnDragContext, draftSuggestions };`;
+    if (id.endsWith("/Admin/MetadataPreview.tsx")) return `${code}\nexport { ColumnOrderControls, ReorderColumnsContext, ColumnDragContext, EditColumnContext, draftSuggestions };`;
   } }],
 });
 after(() => server.close());
@@ -483,3 +483,45 @@ for (const kind of ["chemical", "species"]) {
     if (kind === "chemical") assert.doesNotMatch(renderToStaticMarkup(withReordering(singlePage)), /metadata-order-handle|metadata-order-rail/);
   });
 }
+
+test("entity page previews show set examples as complete popover items", () => {
+  const example = `Radical, ${"long example ".repeat(12)}`;
+  for (const kind of ["chemical", "species"]) {
+    const html = renderToStaticMarkup(createElement(preview.EntityPagePreview, { kind, columns: [column("radicals", { data_type: "set", example, link_template: "https://example.org/%s" })] }));
+    assert.match(html, />1 item<\/button>/);
+    assert.ok(html.includes(`<li>${example}</li>`));
+    assert.doesNotMatch(html, /href="https:\/\/example.org|Show full value/);
+  }
+});
+
+
+test("result preview set popovers use inert full examples outside editor buttons", () => {
+  const draft = structuredClone(document);
+  draft.sheets[0].columns.push(column("custom_set", {
+    data_type: "set", reference: true, example: "unpublished-paper", show_in_results: view(true),
+  }));
+  draft.sheets[0].columns.push(column("custom_link_set", {
+    data_type: "set", link_template: "https://example.org/%s", example: "one, two", show_in_results: view(true),
+  }));
+  const results = renderToStaticMarkup(createElement(preview.EditColumnContext.Provider, { value() {} }, createElement(preview.ResultsPreview, { model: buildMetadataPreview(draft) })));
+  assert.match(results, /popover="auto" role="dialog" aria-label="custom_set values"/);
+  assert.match(results, /<li><span class="citation-ref-list">/);
+  assert.match(results, /unpublished-paper/);
+  assert.match(results, /title="https:\/\/example.org\/one%2C%20two"/);
+  assert.doesNotMatch(results, /href=|class="citation-popover__trigger"/);
+  assert.doesNotMatch(results, /<button[^>]*metadata-column-target[^>]*><button/);
+});
+
+
+test("entity page draft references stay inert for scalar and set values", () => {
+  for (const kind of ["chemical", "species"]) {
+    const html = renderToStaticMarkup(createElement(preview.EntityPagePreview, { kind, columns: [
+      column("scalar_citation", { reference: true, example: "unpublished-scalar" }),
+      column("set_citation", { data_type: "set", reference: true, example: "unpublished-set" }),
+    ] }));
+    assert.match(html, /unpublished-scalar/);
+    assert.match(html, /<li>unpublished-set<\/li>/);
+    assert.match(html, /popover="auto" role="dialog" aria-label="set_citation values"/);
+    assert.doesNotMatch(html, /citation-popover__trigger|href=/);
+  }
+});

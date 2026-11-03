@@ -109,6 +109,7 @@ class DataMeta {
   is_grouping: boolean
   is_chemical: boolean
   is_specie: boolean
+  is_set: boolean
   is_list_name: boolean
   classification_level: number | null
   classification_tag: string | null
@@ -126,7 +127,7 @@ class DataMeta {
     description: string,
     data: string,
     group_type: string,
-    options: { isListName?: boolean; classificationLevel?: number | null; classificationTag?: string | null; showOnChemicalPage?: boolean; showOnSpeciesPage?: boolean; isPrimary?: boolean; isKeyColumn?: boolean; hidden?: boolean; entityKind?: "chemical" | "specie" | "" } = {},
+    options: { isSet?: boolean; isListName?: boolean; classificationLevel?: number | null; classificationTag?: string | null; showOnChemicalPage?: boolean; showOnSpeciesPage?: boolean; isPrimary?: boolean; isKeyColumn?: boolean; hidden?: boolean; entityKind?: "chemical" | "specie" | "" } = {},
   ) {
     // TO DO: validate type
     this.type = type
@@ -138,6 +139,7 @@ class DataMeta {
     this.is_chemical = group_type == "chemical"
     this.is_specie = group_type == "specie"
     this.is_grouping = this.is_chemical || this.is_specie
+    this.is_set = options.isSet ?? false
     this.is_list_name = options.isListName ?? false
     this.classification_level = options.classificationLevel ?? null
     this.classification_tag = options.classificationTag ?? null
@@ -173,19 +175,25 @@ class DataMeta {
   render_default(value: string, max_length: number = 30, extra_item: React.ReactNode = <></>) {
     return <p><TruncatedText text={value} maxLength={max_length}/>{extra_item}</p>}
 
-  render_link(value: string) {
+  renderSetItem(value: string) {
+    if (this.type === "link") return this.render_link(value, true);
+    if (this.type === "reference") return this.render_reference(value);
+    return value;
+  }
+
+  render_link(value: string, fullValue = false) {
     if (value.replaceAll(" ", "") === "") {
       return <></>
     }
 
     for(const pref of ignore_link_prefixes) {
       if (value.startsWith(pref)) {
-        return this.render_default(value, 70)
+        return fullValue ? value : this.render_default(value, 70)
       }
     }
 
-    let links: Array<Link> = []
-    value.split(", ").forEach((val: string) => {
+    let links: Array<Link> = [];
+    (fullValue ? [value] : value.split(", ")).forEach((val: string) => {
       let text_val = val
 
       if (val.includes(": ")) {
@@ -206,12 +214,12 @@ class DataMeta {
               {i > 0 && <span>, </span>}
               {href ? (
                 <span className="meta-link-list__item"><MetadataLink href={href}>
-                    <span className="meta-link__text">{link.text.length > 70 ? `${link.text.slice(0, 70)}…` : link.text}</span></MetadataLink>
-                  {link.text.length > 70 && <TruncatedText text={link.text} maxLength={70} controlOnly />}
+                    <span className="meta-link__text">{!fullValue && link.text.length > 70 ? `${link.text.slice(0, 70)}…` : link.text}</span></MetadataLink>
+                  {!fullValue && link.text.length > 70 && <TruncatedText text={link.text} maxLength={70} controlOnly />}
                 </span>
               ) : (
                 <span className="meta-link__text">
-                  <TruncatedText text={link.text} maxLength={70} />
+                  {fullValue ? link.text : <TruncatedText text={link.text} maxLength={70} />}
                 </span>
               )}
             </React.Fragment>

@@ -4,6 +4,8 @@ import { buildMetadataPreview, classificationRows, previewValue, type MetadataDo
 import { safeMetadataLink } from "../shared/metadataType";
 import { SearchForm, type SearchColumn } from "../SearchApp/SearchApp";
 import DataMeta from "../SearchApp/DataMeta";
+import { entityDetailRow } from "../SearchApp/entityDetailValues";
+import { MetadataCell } from "../SearchApp/MetadataCell";
 import { Container } from "../shared/ui";
 import { InfoTip } from "../shared/ui/InfoTip";
 import { ChemicalPageView } from "../SubstancePage/SubstancePage";
@@ -217,7 +219,10 @@ function EntityPanel({ kind, columns, selected }: { kind: "chemical" | "species"
 
 export function EntityPagePreview({ kind, columns, smilesColumn }: { kind: "chemical" | "species"; columns: PreviewColumn[]; smilesColumn?: PreviewColumn }) {
   const title = kind === "chemical" ? "Chemical page" : "Species page";
-  const details = { meta: columns.map(column => previewDataMeta(column, kind)), row: new Map(columns.map(column => [column.name, previewValue(column)])) };
+  const details = {
+    meta: columns.map(column => previewDataMeta(column, kind)),
+    row: entityDetailRow(Object.fromEntries(columns.map(column => [column.name, column.data_type === "set" ? [previewValue(column)] : previewValue(column)]))),
+  };
   const configuredSmiles = smilesColumn ?? columns.find(column => column.smiles);
   const smiles = configuredSmiles ? previewValue(configuredSmiles) : "CCO";
   const detailLabel = (column: DataMeta, visibleColumns: DataMeta[]) => {
@@ -245,9 +250,10 @@ function previewTaxon(columns: PreviewColumn[]) {
 
 function previewDataMeta(column: PreviewColumn, kind: "chemical" | "species") {
   // A draft preview must never expose a live destination. Keep the public
-  // table's layout but render configured links as ordinary example text.
-  const type = column.smiles ? "smiles" : column.reference ? "reference" : column.classification ? "clas" : "";
+  // table's layout, with inert links and references that cannot load active data.
+  const type = column.smiles ? "smiles" : column.classification ? "clas" : "";
   return new DataMeta(type, column.name, column.label || column.name, column.description || "", column.link_template || "", kind === "species" ? "specie" : "chemical", {
+    isSet: column.data_type === "set",
     classificationLevel: column.classification?.level ?? null,
     classificationTag: previewClassificationTag(column),
   });
@@ -265,10 +271,14 @@ function ObservationsPreview({ columns }: { columns: PreviewColumn[] }) {
 }
 
 function SampleCell({ column }: { column: PreviewColumn }) {
-  return <ColumnTarget column={column}><SampleValue column={column} /></ColumnTarget>;
-}
-function SampleValue({ column }: { column: PreviewColumn }) {
   const value = previewValue(column);
+  const row = entityDetailRow({ [column.name]: column.data_type === "set" ? [value] : value });
+  const cell = <MetadataCell column={previewDataMeta(column, column.domain === "species" ? "species" : "chemical")} row={row}
+    renderValue={value => <SampleValue column={column} value={value} />} />;
+  // Popover buttons remain separate from editor buttons on the field labels.
+  return column.data_type === "set" ? cell : <ColumnTarget column={column}>{cell}</ColumnTarget>;
+}
+function SampleValue({ column, value }: { column: PreviewColumn; value: string }) {
   if (column.example == null) return <span>{value}</span>;
   if (column.link_template) {
     const url = safeMetadataLink(column.link_template, value);

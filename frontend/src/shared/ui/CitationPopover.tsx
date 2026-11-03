@@ -122,6 +122,11 @@ function CitationBody({
 
 type PanelPos = { left: number; top: number; placement: "above" | "below" };
 
+function citationPopoverHost(trigger: HTMLElement | null): HTMLElement {
+  // Keep nested citations in the native popover's top layer and dismissal tree.
+  return trigger?.closest<HTMLElement>("[popover]") ?? document.body;
+}
+
 export function CitationPopover({ articleId }: { articleId: string }) {
   const tipId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -245,7 +250,7 @@ export function CitationPopover({ articleId }: { articleId: string }) {
           <CitationBody entry={entry} raw={raw} articleId={articleId} />
         )}
       </div>,
-      document.body,
+      citationPopoverHost(triggerRef.current),
     );
 
   return (
