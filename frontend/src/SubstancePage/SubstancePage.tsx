@@ -8,6 +8,7 @@ import { api } from "../shared/api";
 import { EntityDetailTable } from "../SearchApp/EntityDetailTable";
 import { fetchEntityPageDetails, sourceEntityPageDetails, type MetadataResponse, type SearchResponse, type SourceEntityRecord } from "../SearchApp/entityPageDetails";
 import DataMeta from "../SearchApp/DataMeta";
+import { MoleculeDepiction } from "../shared/ui/MoleculeDepiction";
 import { MoleculePreview } from "../SearchApp/MoleculePreview";
 import "./SubstancePage.css";
 
@@ -62,14 +63,6 @@ function resolveSmiles(
   return null;
 }
 
-function smilesCanvasId(smiles: string): string {
-  let hash = 0;
-  for (let i = 0; i < smiles.length; i++) {
-    hash = (hash * 31 + smiles.charCodeAt(i)) | 0;
-  }
-  return `smiles_${Math.abs(hash).toString(36)}`;
-}
-
 function sourceSmiles(source: SourceEntityRecord | null): string | null {
   const column = source?.columns.find(item => !item.hidden && item.smiles);
   if (!column) return null;
@@ -78,7 +71,7 @@ function sourceSmiles(source: SourceEntityRecord | null): string | null {
 
 export function ChemicalPageView({ smiles, details, children, maxWidth = "800px", renderDetailLabel }: { smiles: string; details: { meta: DataMeta[]; row: Map<string, string> } | null; children: ReactNode; maxWidth?: string | number; renderDetailLabel?: (column: DataMeta, visibleColumns: DataMeta[]) => ReactNode }) {
   return <div style={{ padding: "24px", maxWidth, margin: "0 auto" }}>
-    {smiles ? <><div key={smiles} style={{ marginBottom: "24px" }}><canvas id={smilesCanvasId(smiles)} className="smiles" data-smiles={smiles} /></div>
+    {smiles ? <><div style={{ marginBottom: "24px" }}><MoleculeDepiction smiles={smiles} /></div>
     <div style={{ marginBottom: "8px", color: "var(--color-muted)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "14px" }}>SMILES: {smiles}</div></> : <p>Structure unavailable for this source record.</p>}
     {details && <aside aria-label="Chemical details" style={{ float: "right", width: "min(340px, 40%)", margin: "0 0 16px 24px" }}><EntityDetailTable meta={details.meta.filter(column => column.type !== "smiles")} row={details.row} hideEmpty renderLabel={renderDetailLabel} /></aside>}
     {children}

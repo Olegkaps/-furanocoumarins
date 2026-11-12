@@ -430,8 +430,12 @@ Results QueryInput requests values only for its current column and preserves
 server fuzzy ranking. Column groups start collapsed. Structure mode targets all
 SMILES columns automatically. Ketcher and its template/copy controls live only
 in the structure drawer; those actions must not write scientific data. SMILES columns remain eligible
-without the legacy search marker. MoleculePreview uses a lazy local SMILES
-renderer for visible suggestions, bounded to 1024 characters and 128 atoms.
+without the legacy search marker. `shared/ui/MoleculeDepiction` renders structures
+through the installed SmilesDrawer package for results, chemical pages, metadata
+examples and thumbnails. Rendering follows component updates; do not restore a
+global CDN renderer or page-wide polling. MoleculePreview enables lazy rendering
+for visible suggestions, bounded to 1024 characters and 128 atoms; full depictions
+retain their existing unbounded input behavior.
 Keep raw selectable text when depiction fails; never send SMILES to an external
 renderer or load the full drawing editor for thumbnails.
 

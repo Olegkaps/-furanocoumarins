@@ -1,4 +1,5 @@
 import React from "react";
+import { MoleculeDepiction } from "../shared/ui/MoleculeDepiction";
 import { Link as RouterLink } from "react-router-dom";
 import { ArrowUpRightFromSquare, Copy } from "@gravity-ui/icons";
 import { TruncatedText } from "../shared/ui/TruncatedText";
@@ -29,7 +30,6 @@ async function copyTextToClipboard(text: string) {
 }
 
 function SmilesMetaBlock({ value }: { value: string }) {
-  const canvasId = `smiles_${generateRandomString(8)}`;
   return (
     <div
       style={{
@@ -62,20 +62,9 @@ function SmilesMetaBlock({ value }: { value: string }) {
         <Copy width={14} height={14} />
         copy smiles
       </button>
-      <canvas id={canvasId} className="smiles" data-smiles={value}>
-        {value}
-      </canvas>
+      <MoleculeDepiction smiles={value} />
     </div>
   );
-}
-
-function generateRandomString(length: number): string {
-  let result = '';
-  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  for (let i = 0; i < length; i++) {
-      result += characters.charAt(Math.floor(Math.random() * characters.length));
-  }
-  return result;
 }
 
 let ignore_link_prefixes = ["fuco", "NoIPNI", "NoKew"];

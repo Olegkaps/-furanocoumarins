@@ -55,9 +55,27 @@ async function fixture(t) {
   const button = label => nodes(tree).find(node => node.type === "button" && text(node) === label);
   const checkbox = () => nodes(tree).find(node => node.type === "input" && node.props.type === "checkbox" && text(nodes(tree).find(parent => parent.type === "label" && nodes(parent).includes(node))) === "apply updates to current tables");
   const rawChange = value => { button("JSON editor").props.onClick(); render(); nodes(tree).find(node => typeof node.type === "function" && "enabled" in node.props && "value" in node.props).props.onChange(JSON.stringify(value, null, 2)); };
+  const rawDocument = () => JSON.parse(nodes(tree).find(node => typeof node.type === "function" && "enabled" in node.props && "value" in node.props).props.value);
+  const loadVersion = value => nodes(tree).find(node => node.type === "select").props.onChange({ target: { value } });
   render(); await settle();
-  return { calls, handlers, render, settle, button, checkbox, rawChange, text: () => text(tree), clears: () => clears };
+  return { calls, handlers, render, settle, button, checkbox, rawChange, rawDocument, loadVersion, text: () => text(tree), clears: () => clears };
 }
+
+test("saving and reloading a disabled chemical-page field retains the column and explicit false", async t => {
+  const ui = await fixture(t);
+  const column = { name: "chemical_id", data_type: "text", primary_key: true, example: null, ...defaultMetadataViews(7), show_in_results: { apply: true, order: 4 } };
+  const draft = { ...document, sheets: [...document.sheets, { name: "structures", source_sheets: ["Chemicals"], columns: [column] }] };
+  ui.rawChange(draft); await ui.settle();
+  ui.button("Save as new version").props.onClick(); await ui.settle();
+
+  const saved = ui.calls.find(call => call.path === "/metadata-versions").body.document;
+  assert.deepEqual(saved.sheets[1].columns, [column]);
+  assert.deepEqual(saved.sheets[1].columns[0].show_on_chemical_page, { apply: false, order: 7 });
+  ui.loadVersion("1"); await ui.settle();
+  ui.loadVersion("2"); await ui.settle();
+  ui.button("JSON editor").props.onClick(); ui.render();
+  assert.deepEqual(ui.rawDocument(), draft);
+});
 
 test("saving defaults to future imports only, with explicit false and no cache invalidation", async t => {
   const ui = await fixture(t);

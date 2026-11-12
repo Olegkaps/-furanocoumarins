@@ -224,6 +224,27 @@ func TestPresentationDraftRequiresCompletePositiveIntegerSettings(t *testing.T) 
 	require.ErrorContains(t, err, "unknown field")
 }
 
+func TestDisabledChemicalPageSettingSurvivesDraftRoundTrip(t *testing.T) {
+	document := validDocument().NormalizePresentation()
+	document.SchemaVersion = 2
+	document.Sheets = append(document.Sheets, Sheet{Name: "structures", SourceSheets: []string{"Chemicals"}, Columns: []Column{{
+		Name: "chemicalid", DataType: "text", PrimaryKey: true,
+		Search: Presentation{Order: 1}, ShowInResults: Presentation{Apply: true, Order: 1},
+		ShowOnChemicalPage: Presentation{Apply: false, Order: 7}, ShowOnSpeciesPage: Presentation{Order: 1},
+	}}})
+
+	raw, err := json.Marshal(document)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"show_on_chemical_page":{"apply":false,"order":7}`)
+	decoded, err := DecodeDraft(raw)
+	require.NoError(t, err)
+
+	require.Equal(t, document, decoded)
+	require.Len(t, decoded.Sheets[2].Columns, 1)
+	require.Equal(t, Presentation{Apply: false, Order: 7}, decoded.Sheets[2].Columns[0].ShowOnChemicalPage)
+	require.True(t, decoded.Sheets[2].Columns[0].ShowInResults.Apply)
+}
+
 func TestPresentationDraftOrdersAreUniquePerGroupAndEnabledView(t *testing.T) {
 	for _, view := range []string{"search", "show_in_results", "show_on_chemical_page", "show_on_species_page"} {
 		t.Run(view, func(t *testing.T) {

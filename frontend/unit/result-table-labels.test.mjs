@@ -14,6 +14,10 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
   appType: "custom",
   esbuild: { jsx: "automatic" },
+  // Probe the actual SMILES prop sent to the renderer; layout is tested separately.
+  plugins: [{ name: "molecule-prop-probe", enforce: "pre", transform(code, id) {
+    if (id.endsWith("/shared/ui/MoleculeDepiction.tsx")) return `import {createElement} from "react"; export const MoleculeDepiction=({smiles})=>createElement("span", {"data-smiles":smiles});`;
+  } }],
 });
 after(() => server.close());
 const { default: ResultTable } = await server.ssrLoadModule("/src/SearchApp/ResultTable.tsx");
@@ -383,6 +387,23 @@ test("unjoined representative side panels apply result visibility and order", ()
   assert.match(html, /Last detail/);
   assert.ok(html.indexOf("First detail") < html.indexOf("Last detail"));
   assert.doesNotMatch(html, /Disabled detail|>secret</);
+});
+
+test("chemical results retain four configured fields when chemical-page placement is explicitly disabled", () => {
+  const columns = ["identity", "family_key", "preferred_label", "registry"].map((column, index) => ({
+    ...defaultMetadataViews(index + 1), column, name: `Configured detail ${index + 1}`, description: "",
+    data_type: "text", domain: "chemical", primary_key: index === 0,
+    show_in_results: { apply: true, order: 4 - index },
+    show_on_chemical_page: { apply: false, order: index + 1 },
+  }));
+  columns.push({ ...defaultMetadataViews(5), column: "excluded", name: "Excluded detail", description: "", data_type: "text", domain: "chemical" });
+  const html = renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(ResultTable, {
+    metadata: columns,
+    data: [{ identity: "42", family_key: "family", preferred_label: "Compound", registry: "registry value", excluded: "omitted value" }],
+  })));
+
+  assert.deepEqual([...html.matchAll(/Configured detail ([1-4])<\/td>/g)].map(match => Number(match[1])), [4, 3, 2, 1]);
+  assert.doesNotMatch(html, /Excluded detail|omitted value/);
 });
 
 test("result-table classifications replace NoValue variants with their original rank", () => {

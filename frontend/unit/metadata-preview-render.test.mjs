@@ -199,7 +199,8 @@ test("results preview includes both selection states, entities, references and S
   assert.match(html, /Select species or chemical/);
   assert.match(html, /References/);
   assert.match(html, /paper-1/);
-  assert.match(html, /<canvas[^>]+aria-label="Molecular structure for smiles"/);
+  assert.match(html, /class="molecule-depiction"/);
+  assert.match(html, /<svg[^>]+aria-hidden="true"/);
   assert.match(html, /CCO/);
   assert.match(html, /value from column species/);
   assert.match(html, /&lt;script&gt;unsafe&lt;\/script&gt;/);

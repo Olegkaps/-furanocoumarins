@@ -1,0 +1,5 @@
+.molecule-depiction { max-width: 100%; background: white; }
+.molecule-depiction > svg { width: 100%; height: auto; display: block; }
+.molecule-depiction__fallback { padding: 6px; overflow-wrap: anywhere; }
+.molecule-depiction__fallback > span { display: block; color: #536273; font-size: 12px; }
+.molecule-depiction__fallback > code { user-select: text; pointer-events: auto; }

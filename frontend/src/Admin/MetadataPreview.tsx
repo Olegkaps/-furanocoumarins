@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { BookOpen, BranchesRight, Molecule } from "@gravity-ui/icons";
 import { buildMetadataPreview, classificationRows, previewValue, type MetadataDocument, type MetadataPreviewModel, type PreviewColumn } from "./metadataPreviewModel";
 import { safeMetadataLink } from "../shared/metadataType";
@@ -8,6 +8,7 @@ import { entityDetailRow } from "../SearchApp/entityDetailValues";
 import { MetadataCell } from "../SearchApp/MetadataCell";
 import { Container } from "../shared/ui";
 import { InfoTip } from "../shared/ui/InfoTip";
+import { MoleculeDepiction } from "../shared/ui/MoleculeDepiction";
 import { ChemicalPageView } from "../SubstancePage/SubstancePage";
 import { TaxonPageView } from "../TaxonPage/TaxonomyPage";
 import { ReadOnlyPageContent } from "../features/editable-page/EditablePageContent";
@@ -296,30 +297,9 @@ function StructurePreview({ columns }: { columns: PreviewColumn[] }) {
   </Container>;
 }
 
-type SmilesRenderer = {
-  Drawer: new (options: { width: number; height: number; isomeric: boolean }) => { draw: (tree: unknown, id: string, theme: string, weights: boolean) => void };
-  parse: (value: string, success: (tree: unknown) => void, failure: () => void) => void;
-};
 function SmilesPreview({ column }: { column: PreviewColumn }) {
-  const id = `metadata-molecule-${useId().replace(/:/g, "")}`;
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [status, setStatus] = useState("Preparing molecular drawing…");
-  useEffect(() => {
-    if (!column.example) return;
-    const renderer = (window as Window & { SmilesDrawer?: SmilesRenderer }).SmilesDrawer;
-    if (!renderer) { setStatus("Molecular renderer unavailable. SMILES is shown below."); return; }
-    let active = true;
-    const failure = () => { if (active) setStatus("Invalid SMILES example; no molecular drawing is available."); };
-    try {
-      renderer.parse(column.example, tree => {
-        if (!active || !canvas.current) return;
-        try { new renderer.Drawer({ width: 300, height: 200, isomeric: true }).draw(tree, id, "light", false); setStatus(""); } catch { failure(); }
-      }, failure);
-    } catch { failure(); }
-    return () => { active = false; };
-  }, [column.example, id]);
   return <div className="metadata-molecule">
-    {column.example && <><ColumnTarget column={column}><canvas ref={canvas} id={id} width={300} height={200} hidden={!!status} role="img" aria-label={`Molecular structure for ${column.label || column.name}`} /></ColumnTarget>{status && <p role="status">{status}</p>}</>}
+    {column.example && <ColumnTarget column={column}><MoleculeDepiction smiles={column.example} /></ColumnTarget>}
     <ColumnTarget column={column}><code>{previewValue(column)}</code></ColumnTarget>
   </div>;
 }

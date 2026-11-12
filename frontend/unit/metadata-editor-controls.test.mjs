@@ -81,6 +81,12 @@ for (const [view, group] of [["search", "structures"], ["show_in_results", "stru
     toggle(render()).props.onChange({ target: { checked: false } });
     assert.doesNotMatch(markup(), /order \(starts at 1\)/);
     assert.deepEqual(column[view], { apply: false, order: 12 });
+
+    const saved = parseDraft(JSON.stringify({ schema_version: 2, importable: true, sheets: [{ ...sheet, columns: [column] }] }));
+    assert.equal(saved.sheets[0].columns.length, 1);
+    assert.deepEqual(saved.sheets[0].columns[0][view], { apply: false, order: 12 });
+    assert.equal(saved.sheets[0].columns[0].name, "detail");
+
     toggle(render()).props.onChange({ target: { checked: true } });
     tree = render();
     assert.equal(nodes(fieldset(tree)).find(node => node.props.type === "number").props.value, 12);
