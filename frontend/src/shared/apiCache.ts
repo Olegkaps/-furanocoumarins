@@ -3,7 +3,7 @@ import config from "../config";
 import { api } from "./api";
 import { postSearch } from "./searchTransport";
 
-const LS_PREFIX = "fuco-api-cache:v2:";
+const LS_PREFIX = "fuco-api-cache:v3:";
 const IDB_NAME = "fuco-api-cache";
 const IDB_STORE = "entries";
 const IDB_VERSION = 1;
@@ -420,7 +420,7 @@ function isNonEmptyArticle(data: unknown): boolean {
 export async function cachedSearch(query: string): Promise<AxiosResponse> {
   const metadata = await cachedGet("/metadata");
   const generation = cacheGeneration;
-  const cacheKey = `metadata-revision-v1:${metadataRevision(metadata.data)}:${query}`;
+  const cacheKey = `metadata-revision-v2:${metadataRevision(metadata.data)}:${query}`;
   const id = entryId("s", cacheKey);
   const hit = await readEntry(id, cacheKey);
   if (hit != null) {
@@ -494,7 +494,7 @@ function metadataRevision(data: unknown): string {
 // ETags keep unchanged responses cheap while other admins can change the pin.
 async function revalidateMetadata(reqConfig?: AxiosRequestConfig): Promise<AxiosResponse> {
   const generation = cacheGeneration;
-  const key = "structured-metadata-v1";
+  const key = "structured-metadata-v2";
   const id = entryId("metadata", key);
   const cached = await readEntry(id, key);
   if (generation !== cacheGeneration) return revalidateMetadata(reqConfig);

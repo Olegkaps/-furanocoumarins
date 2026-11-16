@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { api, getToken } from "../../shared/api";
 import { cachedEditablePage, invalidateCachedEditablePage } from "../../shared/apiCache";
+import { PAGE_STATUS_CHANGED } from "./pageStatus";
 
 export const MAX_PAGE_CHARS = 10_000;
 
@@ -88,6 +89,7 @@ export function useEditablePage(pageName: string | null, defaultContent = "", fa
           },
         });
         await invalidateCachedEditablePage(pageName);
+        window.dispatchEvent(new Event(PAGE_STATUS_CHANGED));
         setContent(text);
         setEditMode(false);
         setEditText(text);

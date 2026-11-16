@@ -157,7 +157,7 @@ func TestServiceSearchIncludesHiddenEntityCountKey(t *testing.T) {
 
 	result, err := appsearch.NewService(reader, nil).Search(nil, "species = 'Angelica'")
 	require.NoError(t, err)
-	assert.Equal(t, "species, chemical_id", reader.selectClause)
+	assert.Equal(t, "species, chemical_id, uuid", reader.selectClause)
 	assert.Equal(t, "chemical", result.Metadata[1].EntityCountKey)
 }
 
@@ -176,4 +176,24 @@ func TestServiceSearchUsesMetadataDatasetVersion(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, oldVersion, reader.passedVersion)
 	assert.Zero(t, reader.versionCalls)
+}
+
+func TestServiceSearchIncludesHiddenFactCommentAndObservationIdentity(t *testing.T) {
+	for _, hidden := range []bool{false, true} {
+		reader := &stubReader{
+			version: domainsearch.TableVersion{TableData: "chemdb.data"},
+			metadata: &domainsearch.MetadataResponse{Metadata: []domainsearch.ColumnMeta{
+				{Column: "species", DataType: "text"},
+				{Column: "note", DataType: "text", Hidden: hidden, FactComment: true},
+				{Column: "unrelated", DataType: "text", Hidden: true},
+			}},
+			searchData: []map[string]any{{"uuid": "observation-1", "species": "Angelica", "note": "review needed"}},
+		}
+
+		result, err := appsearch.NewService(reader, nil).Search(nil, "species = 'Angelica'")
+		require.NoError(t, err)
+		assert.Equal(t, "species, note, uuid", reader.selectClause)
+		assert.Equal(t, "observation-1", result.Data[0]["uuid"])
+		assert.Equal(t, "review needed", result.Data[0]["note"])
+	}
 }

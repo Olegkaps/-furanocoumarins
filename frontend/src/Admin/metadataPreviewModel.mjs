@@ -88,7 +88,7 @@ export function buildMetadataPreview(document) {
       const signature = JSON.stringify([
         c.data_type, c.description || "", c.domain || "", c.default_column || "",
         ...metadataViews.map(view => [c[view].apply, c[view].apply ? c[view].order : null]),
-        !!c.hidden, !!c.reference, !!c.smiles, !!c.list_name, c.classification?.level ?? null,
+        !!c.hidden, !!c.fact_comment, !!c.reference, !!c.smiles, !!c.list_name, c.classification?.level ?? null,
         c.classification?.tag || "", c.link_template || "", c.set_choices ?? [],
         (c.legacy_flags ?? []).filter(flag => flag !== "keycolumn").sort(),
       ]);

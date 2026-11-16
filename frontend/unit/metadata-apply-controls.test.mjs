@@ -15,7 +15,7 @@ const server = await createServer({
     if (importer?.endsWith("/Admin/MetadataEditor.tsx") && id === "./utils") return "\0metadata-api";
     if (importer?.endsWith("/Admin/MetadataEditor.tsx") && id === "../shared/apiCache") return "\0metadata-cache";
   }, load(id) {
-    if (id === "\0metadata-hooks") return `export const useState = (...args) => globalThis.__metadataHooks.useState(...args); export const useRef = (...args) => globalThis.__metadataHooks.useRef(...args); export const useEffect = (...args) => globalThis.__metadataHooks.useEffect(...args);`;
+    if (id === "\0metadata-hooks") return `export const useState = (...args) => globalThis.__metadataHooks.useState(...args); export const useRef = (...args) => globalThis.__metadataHooks.useRef(...args); export const useEffect = (...args) => globalThis.__metadataHooks.useEffect(...args); export const useMemo = (...args) => globalThis.__metadataHooks.useMemo(...args);`;
     if (id === "\0metadata-api") return `export const api = { get: (...args) => globalThis.__metadataAPI('get', ...args), post: (...args) => globalThis.__metadataAPI('post', ...args) }; export const getToken = () => 'token'; export const isTokenExists = () => true;`;
     if (id === "\0metadata-cache") return `export const clearApiCache = () => globalThis.__metadataClearCache();`;
   } }],
@@ -30,14 +30,16 @@ const compatible = { can_apply: true, reasons: [], active_table: activeTable };
 
 async function fixture(t) {
   const cells = []; let cursor = 0, effects = [], tree, clears = 0;
-  globalThis.window = { setTimeout: fn => setTimeout(fn, 0), clearTimeout };
+  globalThis.window = { setTimeout: fn => setTimeout(fn, 0), clearTimeout, addEventListener() {}, removeEventListener() {} };
   globalThis.__metadataHooks = {
     useState(initial) { const at = cursor++; cells[at] ??= { value: typeof initial === "function" ? initial() : initial }; return [cells[at].value, next => { cells[at].value = typeof next === "function" ? next(cells[at].value) : next; }]; },
     useRef(initial) { const at = cursor++; cells[at] ??= { value: { current: initial } }; return cells[at].value; },
-    useEffect(effect, deps) { const at = cursor++; if (!cells[at] || deps.some((dep, i) => dep !== cells[at].deps[i])) { const old = cells[at]; cells[at] = { deps }; effects.push(() => { old?.cleanup?.(); cells[at].cleanup = effect(); }); } },
+    useMemo(calculate, deps) { const at = cursor++; if (!cells[at] || deps.some((dep, i) => dep !== cells[at].deps[i])) cells[at] = { deps, value: calculate() }; return cells[at].value; },
+    useEffect(effect, deps) { const at = cursor++; if (!cells[at] || !deps || deps.some((dep, i) => dep !== cells[at].deps[i])) { const old = cells[at]; cells[at] = { deps }; effects.push(() => { old?.cleanup?.(); cells[at].cleanup = effect(); }); } },
   };
   const calls = [];
   const handlers = {
+    validate: async body => ({ valid: true, resolved_document: body.document }),
     check: async () => compatible,
     save: async body => ({ version: 2, document: body.document, published: true, applied: body.apply }),
   };
@@ -45,7 +47,7 @@ async function fixture(t) {
   globalThis.__metadataAPI = async (method, path, body, options) => {
     if (method === "get") return { data: [{ version: 1, document, published: true }] };
     calls.push({ path, body, options });
-    if (path.endsWith("/validate")) return { data: { valid: true, resolved_document: body.document } };
+    if (path.endsWith("/validate")) return { data: await handlers.validate(body) };
     if (path.endsWith("/check-apply")) return { data: await handlers.check(body) };
     return { data: await handlers.save(body) };
   };
@@ -58,7 +60,7 @@ async function fixture(t) {
   const rawDocument = () => JSON.parse(nodes(tree).find(node => typeof node.type === "function" && "enabled" in node.props && "value" in node.props).props.value);
   const loadVersion = value => nodes(tree).find(node => node.type === "select").props.onChange({ target: { value } });
   render(); await settle();
-  return { calls, handlers, render, settle, button, checkbox, rawChange, rawDocument, loadVersion, text: () => text(tree), clears: () => clears };
+  return { calls, handlers, render, settle, button, checkbox, rawChange, rawDocument, loadVersion, tree: () => tree, text: () => text(tree), clears: () => clears };
 }
 
 test("saving and reloading a disabled chemical-page field retains the column and explicit false", async t => {
@@ -182,4 +184,78 @@ test("reselecting apply always checks the current table again", async t => {
   assert.equal(ui.calls.filter(call => call.path.endsWith("/check-apply")).length, 2);
   assert.equal(ui.checkbox().props.checked, false);
   assert.match(ui.text(), /Active table changed/);
+});
+
+
+test("live diagnostics count, highlight and reveal the exact collapsed field; edits clear stale errors", async t => {
+  const ui = await fixture(t);
+  const issue = { path: ["sheets", 0, "columns", 0, "name"], message: "Invalid column name" };
+  ui.handlers.validate = async () => { throw { response: { data: { error: "Invalid definition", issues: [issue] } } }; };
+  ui.rawChange({ ...document, sheets: [{ ...document.sheets[0], columns: [{ ...document.sheets[0].columns[0], name: "bad name" }] }] });
+  await ui.settle();
+  assert.match(ui.text(), /1 error/);
+  assert.match(ui.text(), /sheets\[0\].columns\[0\].name/);
+  ui.button("UI editor").props.onClick(); ui.render();
+
+  class Element {}
+  class Details extends Element { open = false; }
+  globalThis.HTMLElement = Element;
+  globalThis.HTMLDetailsElement = Details;
+  globalThis.document = { activeElement: null, createElement: () => ({ remove() {} }) };
+  t.after(() => { delete globalThis.HTMLElement; delete globalThis.HTMLDetailsElement; delete globalThis.document; });
+  const group = new Details();
+  const column = new Details(); column.parentElement = group;
+  group.dataset = { path: JSON.stringify(["sheets", 0]) };
+  column.dataset = { path: JSON.stringify(["sheets", 0, "columns", 0]) };
+  const attributes = {};
+  let focused = false;
+  const control = {
+    dataset: { field: JSON.stringify(["name"]) }, parentElement: column,
+    closest: selector => selector === "[data-path]" ? column : { append() {} },
+    setAttribute: (key, value) => { attributes[key] = value; },
+    removeAttribute: key => { delete attributes[key]; },
+    focus: () => { focused = true; }, scrollIntoView() {},
+  };
+  const section = nodes(ui.tree()).find(node => node.type === "section" && node.props.id === "metadata-side-editor");
+  section.props.ref.current = { querySelectorAll: selector => selector === "[data-path]" ? [group, column] : selector === ".metadata-field-error" || selector === ".metadata-column" ? [] : [control] };
+  ui.render();
+  assert.equal(attributes["aria-invalid"], "true");
+  assert.equal(column.dataset.errorCount, "1");
+  assert.equal(group.dataset.errorCount, "1");
+  nodes(ui.tree()).find(node => node.props?.className === "metadata-issue-link").props.onClick(); ui.render();
+  assert.ok(group.open && column.open && focused);
+  assert.equal(nodes(ui.tree()).find(node => node.props?.id === "metadata-side-editor").props.hidden, false);
+
+  ui.handlers.validate = async body => ({ valid: true, resolved_document: body.document });
+  ui.rawChange(document); ui.render();
+  assert.match(ui.text(), /Checking JSON/);
+  assert.doesNotMatch(ui.text(), /Invalid column name/);
+  assert.equal(attributes["aria-invalid"], undefined);
+  assert.equal(column.dataset.errorCount, undefined);
+  await ui.settle();
+  assert.match(ui.text(), /0 errors/);
+});
+
+test("unrenderable JSON reaches server validation and preserves its editable source", async t => {
+  const ui = await fixture(t);
+  ui.handlers.validate = async () => { throw { response: { data: { error: "Wrong shape", issues: [{ path: ["sheets"], message: "Expected array" }] } } }; };
+  const malformed = { ...document, sheets: "not an array" };
+  ui.rawChange(malformed); await ui.settle();
+  assert.deepEqual(ui.calls.at(-1).body.document, malformed);
+  assert.deepEqual(ui.rawDocument(), malformed);
+  assert.match(ui.text(), /Expected array/);
+  assert.equal(ui.button("Save as new version").props.disabled, true);
+});
+
+test("late validation failures cannot restore error locations for a newer draft", async t => {
+  const ui = await fixture(t);
+  let reject;
+  ui.handlers.validate = () => new Promise((_, fail) => { reject = fail; });
+  ui.rawChange({ ...document, importable: false }); await ui.settle();
+  ui.handlers.validate = async body => ({ valid: true, resolved_document: body.document });
+  ui.rawChange(document); await ui.settle();
+  reject({ response: { data: { error: "Old failure", issues: [{ path: ["importable"], message: "Old failure" }] } } });
+  await ui.settle();
+  assert.match(ui.text(), /0 errors/);
+  assert.doesNotMatch(ui.text(), /Old failure/);
 });

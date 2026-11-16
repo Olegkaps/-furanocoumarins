@@ -161,3 +161,12 @@
   .metadata-workbench { grid-template-columns: minmax(0, 1fr); }
   .metadata-workbench .metadata-editor { position: fixed; top: 0; right: 0; bottom: 0; width: min(92vw, 640px); max-height: 100dvh; margin: 0; z-index: 100; box-shadow: -6px 0 24px #0003; }
 }
+.metadata-issue-link { border: 0; background: transparent; color: #b42318; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+.metadata-validation:has(.metadata-issue-link), .metadata-editor [data-error-count] { border-color: #b42318; }
+.metadata-editor [data-error-count] > summary::after { content: " · " attr(data-error-count) " errors"; color: #b42318; font-weight: 700; }
+.metadata-editor [aria-invalid=true] { border-color: #b42318 !important; outline: 1px solid #b42318; background-color: #b4231810 !important; }
+.metadata-json-highlights mark { background: transparent; }
+.metadata-json-highlights mark.is-match { background: #f3cb5880; }
+.metadata-json-highlights mark.is-active { background: #ffad33b3; }
+.metadata-json-highlights mark.is-error { text-decoration: underline wavy #b42318; background-color: #b4231820; }
+.metadata-field-error { color: #b42318; }

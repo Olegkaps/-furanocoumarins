@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { postSearch } from "../shared/searchTransport";
 import FullNavigation from "../FullNavigation/FullNavigation";
 import { useEditablePage } from "../features/editable-page/useEditablePage";
 import { EditablePageContent } from "../features/editable-page/EditablePageContent";
+import { ChemicalPageLink } from "../features/editable-page/ChemicalPageLink";
 import { api } from "../shared/api";
 import { EntityDetailTable } from "../SearchApp/EntityDetailTable";
 import { fetchEntityPageDetails, sourceEntityPageDetails, type MetadataResponse, type SearchResponse, type SourceEntityRecord } from "../SearchApp/entityPageDetails";
@@ -35,7 +36,7 @@ export function ChemicalFamilyPanel({ family }: { family: ChemicalFamily }) {
         const name = fullNames.split("=")[0].trim();
         const smiles = smilesColumn ? String(member.item[smilesColumn.column] ?? "").trim() : "";
         return <li key={member.id} className="chemical-family__card">
-          <Link className="chemical-family__name" to={`/chemical/${encodeURIComponent(member.id)}`} title={fullNames || undefined}>{name || member.id}</Link>
+          <ChemicalPageLink className="chemical-family__name" id={member.id} smiles={smiles} title={fullNames || undefined}>{name || member.id}</ChemicalPageLink>
           <small className="chemical-family__id">Source ID: {member.id}</small>
           {smiles ? <MoleculePreview smiles={smiles} size="large" /> : <div className="chemical-family__unavailable">Structure unavailable</div>}
           {(member.species_count > 0 || member.publication_count > 0) && <div className="chemical-family__counts">Species: {member.species_count} · Publications: {member.publication_count}</div>}

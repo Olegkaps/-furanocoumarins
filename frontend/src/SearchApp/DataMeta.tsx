@@ -99,6 +99,7 @@ class DataMeta {
   is_chemical: boolean
   is_specie: boolean
   is_set: boolean
+  fact_comment: boolean
   is_list_name: boolean
   classification_level: number | null
   classification_tag: string | null
@@ -116,7 +117,7 @@ class DataMeta {
     description: string,
     data: string,
     group_type: string,
-    options: { isSet?: boolean; isListName?: boolean; classificationLevel?: number | null; classificationTag?: string | null; showOnChemicalPage?: boolean; showOnSpeciesPage?: boolean; isPrimary?: boolean; isKeyColumn?: boolean; hidden?: boolean; entityKind?: "chemical" | "specie" | "" } = {},
+    options: { factComment?: boolean; isSet?: boolean; isListName?: boolean; classificationLevel?: number | null; classificationTag?: string | null; showOnChemicalPage?: boolean; showOnSpeciesPage?: boolean; isPrimary?: boolean; isKeyColumn?: boolean; hidden?: boolean; entityKind?: "chemical" | "specie" | "" } = {},
   ) {
     // TO DO: validate type
     this.type = type
@@ -129,6 +130,7 @@ class DataMeta {
     this.is_specie = group_type == "specie"
     this.is_grouping = this.is_chemical || this.is_specie
     this.is_set = options.isSet ?? false
+    this.fact_comment = options.factComment ?? false
     this.is_list_name = options.isListName ?? false
     this.classification_level = options.classificationLevel ?? null
     this.classification_tag = options.classificationTag ?? null

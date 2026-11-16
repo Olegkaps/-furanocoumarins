@@ -311,3 +311,18 @@ func TestRuntimeDocumentRequiresCanonicalPresentation(t *testing.T) {
 		require.Error(t, err, "runtime decoding requires storage migration before reads")
 	}
 }
+
+func TestFactCommentDraftRoundTrip(t *testing.T) {
+	document := validDocument().NormalizePresentation()
+	document.SchemaVersion = 2
+	document.Sheets[0].Columns = append(document.Sheets[0].Columns, Column{
+		Name: "observation_note", DataType: "text", FactComment: true, Hidden: true,
+	})
+	document = document.NormalizePresentation()
+	raw, err := json.Marshal(document)
+	require.NoError(t, err)
+
+	decoded, err := DecodeDraft(raw)
+	require.NoError(t, err)
+	require.Equal(t, document, decoded)
+}

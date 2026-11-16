@@ -92,3 +92,21 @@ for (const [view, group] of [["search", "structures"], ["show_in_results", "stru
     assert.equal(nodes(fieldset(tree)).find(node => node.props.type === "number").props.value, 12);
   });
 }
+
+test("main fact comment control preserves the flag through JSON and hidden settings", () => {
+  let column = { name: "observation_note", data_type: "text", hidden: true, ...defaultMetadataViews(1) };
+  const sheet = { name: "main", source_sheets: ["Observations"], columns: [column] };
+  const render = () => ColumnEditor({ column, sheet, sheets: [sheet], onChange: next => { column = next; }, onRemove() {} });
+  const flag = tree => nodes(tree).find(node => node.type === "label" && node.key === "fact_comment");
+
+  assert.ok(flag(render()));
+  nodes(flag(render())).find(node => node.type === "input").props.onChange({ target: { checked: true } });
+  assert.equal(column.fact_comment, true);
+  assert.equal(column.hidden, true);
+
+  const saved = parseDraft(JSON.stringify({ schema_version: 2, importable: true, sheets: [{ ...sheet, columns: [column] }] }));
+  assert.equal(saved.sheets[0].columns[0].fact_comment, true);
+  assert.equal(saved.sheets[0].columns[0].hidden, true);
+  const chemicalSheet = { ...sheet, name: "structures" };
+  assert.equal(flag(ColumnEditor({ column, sheet: chemicalSheet, sheets: [chemicalSheet], onChange() {}, onRemove() {} })), undefined);
+});

@@ -1,3 +1,4 @@
+import { factCommentColumns, trustedFactRows } from "../shared/factTrust";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isEmpty } from "../shared/api";
 import { ZoomableContainer, type ZoomableHandle } from "../shared/ui";
@@ -1538,6 +1539,7 @@ function PhilogeneticTreeOrNull({
 
   const tag = searchParams.get("tag") || "original";
   const countMode = parseCountMode(searchParams.get("count"));
+  const trustedOnly = searchParams.get("facts") === "trusted";
   const chemicalIdentityMode = searchParams.get("chemical_identity") === "all" ? "all" : "planar";
   const displayFrom = parseOptionalInt(searchParams.get("from")) ?? 0;
   const displayTo = parseOptionalInt(searchParams.get("to"));
@@ -1594,8 +1596,9 @@ function PhilogeneticTreeOrNull({
       .filter((m) => m.reference)
       .map((m) => m["column"]);
 
+    const commentColumns = factCommentColumns(response["metadata"] ?? []);
     const uniquesByClades = buildUniquesByClades(
-      response["data"],
+      trustedFactRows(response["data"], commentColumns, trustedOnly),
       species_meta,
       smilesColumns,
       refColumns,
@@ -1607,7 +1610,7 @@ function PhilogeneticTreeOrNull({
         ? compareSeries.map((s) => ({
             color: s.color,
             uniques: buildUniquesByClades(
-              s.response["data"],
+              trustedFactRows(s.response["data"], factCommentColumns(s.response["metadata"] ?? []), trustedOnly),
               species_meta,
               smilesColumns,
               refColumns,
@@ -1641,7 +1644,7 @@ function PhilogeneticTreeOrNull({
     });
     return { taxonomy, species_meta, meta_names, cladeLevels, smilesColumns,
       refColumns, uniquesByClades, seriesForTree, species };
-  }, [response, tag, compareSeries, countMode, chemicalIdentityMode]);
+  }, [response, tag, compareSeries, countMode, chemicalIdentityMode, trustedOnly]);
 
   const maxLevel = Math.max(0, cladeLevels.length - 1);
   const effectiveFrom = Math.min(displayFrom, maxLevel);
@@ -1708,6 +1711,20 @@ function PhilogeneticTreeOrNull({
               }}
             >
               {mode}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="tree-toolbar__divider" aria-hidden />
+
+      <div className="tree-toolbar__group" role="group" aria-label="Fact trust">
+        <span className="tree-toolbar__label">Facts</span>
+        <div className="tree-toolbar__buttons">
+          {([false, true] as const).map(trusted => (
+            <button key={String(trusted)} type="button" className={`btn-toggle${trusted === trustedOnly ? " is-active" : ""}`}
+              aria-pressed={trusted === trustedOnly} onClick={() => patchParams({ facts: trusted ? "trusted" : null })}>
+              {trusted ? "Trusted only" : "All facts"}
             </button>
           ))}
         </div>

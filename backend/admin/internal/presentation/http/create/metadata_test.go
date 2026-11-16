@@ -123,3 +123,28 @@ func TestMetadataApplyPublicationConflictDoesNotPublish(t *testing.T) {
 	require.NotEmpty(t, payload.Compatibility.Reasons)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestMetadataValidationReturnsDocumentIssuePaths(t *testing.T) {
+	h := &Handler{}
+	application := fiber.New()
+	application.Post("/validate", h.ValidateMetadata)
+	document := (metadata.Document{SchemaVersion: 2, Importable: true, Sheets: []metadata.Sheet{
+		{Name: "main", SourceSheets: []string{"Main"}, Columns: []metadata.Column{{Name: "bad name", DataType: "text", Domain: "wrong"}}},
+		{Name: "classification", SourceSheets: []string{"Species"}, Columns: []metadata.Column{{Name: "speciesid", DataType: "text", PrimaryKey: true}}},
+	}}).NormalizePresentation()
+	raw, err := json.Marshal(map[string]any{"document": document})
+	require.NoError(t, err)
+	response, err := application.Test(httptest.NewRequest("POST", "/validate", bytes.NewReader(raw)))
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, 400, response.StatusCode)
+	var payload struct {
+		Error  string                     `json:"error"`
+		Issues []metadata.ValidationIssue `json:"issues"`
+	}
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&payload))
+	require.NotEmpty(t, payload.Error)
+	require.Len(t, payload.Issues, 2)
+	require.Equal(t, []any{"sheets", float64(0), "columns", float64(0), "name"}, payload.Issues[0].Path)
+	require.Equal(t, []any{"sheets", float64(0), "columns", float64(0), "domain"}, payload.Issues[1].Path)
+}

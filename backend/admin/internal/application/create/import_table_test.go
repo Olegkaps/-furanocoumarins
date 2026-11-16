@@ -762,7 +762,7 @@ func TestImportTableSQLInjectionMaliciousColumnNameNegative(t *testing.T) {
 
 	_, err = importFixtureTable(store, f, "meta", "test-table", logging.Nop{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid, reserved, or duplicate column")
+	assert.Contains(t, err.Error(), "invalid identifier")
 	require.Zero(t, imp.insertCalls)
 	require.Zero(t, imp.batchCalls)
 	require.Zero(t, imp.setOkCalls)

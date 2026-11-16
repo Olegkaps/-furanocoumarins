@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowRightArrowLeft, ArrowUp, ChevronDown, ChevronRight, Magnifier, Xmark } from "@gravity-ui/icons";
+import { issueRange, jsonSourceRanges, type MetadataIssue } from "./metadataDiagnostics";
 import { findJsonMatches, nextJsonMatch, replaceJsonMatches } from "./jsonFind";
 
-export default function MetadataJsonEditor({ value, onChange, enabled }: { value: string; onChange: (value: string) => void; enabled: boolean }) {
+export default function MetadataJsonEditor({ value, onChange, enabled, issues = [], request }: { value: string; onChange: (value: string) => void; enabled: boolean; issues?: MetadataIssue[]; request?: { issue: MetadataIssue; raw: string } }) {
   const [open, setOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -15,6 +16,8 @@ export default function MetadataJsonEditor({ value, onChange, enabled }: { value
   const textarea = useRef<HTMLTextAreaElement>(null);
   const highlights = useRef<HTMLSpanElement>(null);
   const activeHighlight = useRef<HTMLElement>(null);
+  const diagnosticHighlight = useRef<HTMLElement>(null);
+  const ranges = useMemo(() => { if (!issues.length) return []; const source = jsonSourceRanges(value); return issues.map(issue => issueRange(value, issue, source)); }, [value, issues]);
   const findWidget = useRef<HTMLDivElement>(null);
   const revealMatch = useRef(false);
   const matches = useMemo(() => findJsonMatches(value, query, { matchCase, wholeWord }), [value, query, matchCase, wholeWord]);
@@ -69,6 +72,22 @@ export default function MetadataJsonEditor({ value, onChange, enabled }: { value
       syncScroll();
     }
   }, [open, current, navigation, replaceOpen]);
+  useLayoutEffect(() => {
+    if (!enabled || !request || request.raw !== value) return;
+    const range = issueRange(value, request.issue);
+    const editor = textarea.current;
+    if (!editor) return;
+    editor.focus({ preventScroll: true });
+    editor.setSelectionRange(range.start, range.end);
+    const marker = diagnosticHighlight.current;
+    if (marker) {
+      const mark = marker.getBoundingClientRect();
+      const bounds = editor.getBoundingClientRect();
+      editor.scrollTop += mark.top - bounds.top - editor.clientHeight / 2;
+      editor.scrollLeft = Math.max(0, editor.scrollLeft + mark.left - bounds.left - editor.clientWidth / 2);
+    }
+    syncScroll();
+  }, [enabled, request, value]);
   const replace = (all: boolean) => {
     if (!enabled || !current) return;
     revealMatch.current = true;
@@ -84,8 +103,9 @@ export default function MetadataJsonEditor({ value, onChange, enabled }: { value
     setNavigation(value => value + 1);
     setPosition(nextJsonMatch(matches.length, active, backward));
   };
-  let end = 0;
-  const marked = open && matches.length > 0;
+  const marked = (open && matches.length > 0) || ranges.length > 0;
+  const boundaries = [...new Set([0, value.length, ...ranges.flatMap(range => [range.start, range.end]), ...(open ? matches.flatMap(match => [match.start, match.end]) : [])])].sort((a, b) => a - b);
+  const requestedRange = request?.raw === value ? issueRange(value, request.issue) : undefined;
   return <div className="metadata-json-editor" onKeyDown={event => {
     if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); close(); }
     if (event.key === "Enter" && open && event.target instanceof HTMLInputElement) {
@@ -113,11 +133,14 @@ export default function MetadataJsonEditor({ value, onChange, enabled }: { value
         </div>
         {replaceOpen && <div className="metadata-json-replace-row"><input aria-label="Replace with" placeholder="Replace" disabled={!enabled} value={replacement} onChange={event => setReplacement(event.target.value)} /><button className="metadata-json-icon" type="button" title="Replace (Enter)" aria-label="Replace" disabled={!enabled || !current} onClick={() => replace(false)}><ArrowRightArrowLeft /></button><button className="metadata-json-icon metadata-json-replace-all" type="button" title="Replace all (Ctrl/Cmd+Enter)" aria-label="Replace all" disabled={!enabled || !current} onClick={() => replace(true)}><ArrowRightArrowLeft /><span aria-hidden="true">all</span></button></div>}
       </div>}
-      <pre className="metadata-json-highlights" aria-hidden="true"><span ref={highlights} className="metadata-json-highlight-content">{marked && matches.map((match, index) => {
-        const before = value.slice(end, match.start);
-        end = match.end;
-        return <span key={match.start}>{before}<mark ref={index === active ? activeHighlight : undefined} className={index === active ? "is-active" : undefined}>{value.slice(match.start, match.end)}</mark></span>;
-      })}{marked && value.slice(end)}{marked && "\n"}</span></pre>
+      <pre className="metadata-json-highlights" aria-hidden="true"><span ref={highlights} className="metadata-json-highlight-content">{marked && boundaries.slice(0, -1).map((start, index) => {
+        const end = boundaries[index + 1];
+        const error = ranges.some(range => range.start <= start && range.end > start);
+        const match = open ? matches.find(match => match.start <= start && match.end > start) : undefined;
+        const activeMatch = match && match === current;
+        const requested = requestedRange?.start === start;
+        return <mark key={start} ref={element => { if (requested) diagnosticHighlight.current = element; if (activeMatch) activeHighlight.current = element; }} className={[error ? "is-error" : "", match ? "is-match" : "", activeMatch ? "is-active" : ""].join(" ")}>{value.slice(start, end)}</mark>;
+      })}{marked && "\n"}</span></pre>
       <textarea ref={textarea} aria-label="Metadata JSON" className="metadata-json" wrap="off" spellCheck={false} disabled={!enabled} value={value} onScroll={syncScroll} onChange={event => { revealMatch.current = false; onChange(event.target.value); }} />
     </div>
   </div>;

@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/url"
 	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -51,7 +50,10 @@ func (p *Presentation) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if value.Apply == nil || value.Order == nil {
-		return fmt.Errorf("presentation setting requires apply and order")
+		if value.Apply == nil {
+			return fmt.Errorf("presentation apply is missing or null")
+		}
+		return fmt.Errorf("presentation order is missing or null")
 	}
 	*p = Presentation{Apply: *value.Apply, Order: *value.Order}
 	return nil
@@ -72,6 +74,7 @@ type Column struct {
 	ShowOnSpeciesPage  Presentation    `json:"show_on_species_page"`
 	Domain             string          `json:"domain,omitempty"`
 	Reference          bool            `json:"reference,omitempty"`
+	FactComment        bool            `json:"fact_comment,omitempty"`
 	Smiles             bool            `json:"smiles,omitempty"`
 	ListName           bool            `json:"list_name,omitempty"`
 	Hidden             bool            `json:"hidden,omitempty"`
@@ -138,47 +141,63 @@ func DecodeDraft(data []byte) (Document, error) {
 	type plain Document
 	var value plain
 	if err := decodeJSON(data, &value); err != nil {
-		return Document(value), err
+		return Document(value), decodeIssues(data, err)
 	}
 	d := Document(value)
+	issues := &ValidationError{}
 	if d.SchemaVersion != 2 {
-		return d, fmt.Errorf("new metadata drafts require schema_version 2")
+		issues.add([]any{"schema_version"}, fmt.Errorf("new metadata drafts require schema_version 2"))
 	}
-	for _, sheet := range d.Sheets {
-		orders := map[string]map[int]string{}
-		for _, c := range sheet.Columns {
+	for si, sheet := range d.Sheets {
+		orders := map[string]map[int]int{}
+		for ci, c := range sheet.Columns {
 			for _, view := range []struct {
 				name    string
 				setting Presentation
 			}{{"search", c.Search}, {"show_in_results", c.ShowInResults}, {"show_on_chemical_page", c.ShowOnChemicalPage}, {"show_on_species_page", c.ShowOnSpeciesPage}} {
 				setting := view.setting
 				if setting.Order < 1 {
-					return d, fmt.Errorf("presentation settings require an order of at least 1")
+					issues.add([]any{"sheets", si, "columns", ci, view.name, "order"}, fmt.Errorf("presentation settings require an order of at least 1"))
 				}
 				if setting.Apply {
 					if orders[view.name] == nil {
-						orders[view.name] = map[int]string{}
+						orders[view.name] = map[int]int{}
 					}
 					if other, exists := orders[view.name][setting.Order]; exists {
-						return d, fmt.Errorf("sheet %s: %s order %d is shared by columns %s and %s", sheet.Name, view.name, setting.Order, other, c.Name)
+						err := fmt.Errorf("sheet %s: %s order %d is shared by columns %s and %s", sheet.Name, view.name, setting.Order, sheet.Columns[other].Name, c.Name)
+						issues.add([]any{"sheets", si, "columns", ci, view.name, "order"}, err)
+						issues.add([]any{"sheets", si, "columns", other, view.name, "order"}, err)
 					}
-					orders[view.name][setting.Order] = c.Name
+					if _, exists := orders[view.name][setting.Order]; !exists {
+						orders[view.name][setting.Order] = ci
+					}
 				}
 			}
 		}
 	}
-	return d, d.Validate()
+	d.validate(issues)
+	return d, issues.err()
 }
 
-var identifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+func identifierError(s string) error {
+	if len(s) > 63 {
+		return fmt.Errorf("identifier %q is %d bytes long; maximum is 63", s, len(s))
+	}
+	return identifiers.ValidateIdentifier(s)
+}
 
-func safeIdentifier(s string) bool { return len(s) <= 63 && identifiers.ValidateIdentifier(s) == nil }
-func safeArgument(s string) bool   { return s != "" && !strings.ContainsAny(s, "[]\r\n\t") }
+func safeArgument(s string) bool { return s != "" && !strings.ContainsAny(s, "[]\r\n\t") }
 
 // ResolveJoins compiles v2 shared primary-key names into the explicit edges used
 // by the importer. It never changes the saved definition or infers from main's
 // optional key, and leaves groups outside the observation graph unjoined.
 func (d Document) ResolveJoins() (Document, error) {
+	issues := &ValidationError{}
+	resolved, _ := d.resolveJoins(issues)
+	return resolved, issues.err()
+}
+
+func (d Document) resolveJoins(issues *ValidationError) (Document, error) {
 	if d.SchemaVersion < 2 {
 		return d, nil
 	}
@@ -215,7 +234,7 @@ func (d Document) ResolveJoins() (Document, error) {
 					}
 				}
 				if len(targets) > 1 {
-					return fmt.Errorf("ambiguous common column %s.%s matches primary keys in %s; set external_sheet to choose the target group", name, c.Name, strings.Join(targets, ", "))
+					issues.add([]any{"sheets", i, "columns", j, "external_sheet"}, fmt.Errorf("ambiguous common column %s.%s matches primary keys in %s; set external_sheet to choose the target group", name, c.Name, strings.Join(targets, ", ")))
 				}
 				if len(targets) == 1 {
 					c.ExternalSheet = targets[0]
@@ -234,170 +253,274 @@ func (d Document) ResolveJoins() (Document, error) {
 }
 
 func (d Document) Validate() error {
+	issues := &ValidationError{}
+	d.validate(issues)
+	return issues.err()
+}
+
+func (d Document) validate(issues *ValidationError) {
 	if (d.SchemaVersion != 1 && d.SchemaVersion != 2) || !d.Importable || len(d.LegacyMetadata) > 0 {
-		return fmt.Errorf("publish requires schema_version 1 or 2 and importable true without legacy_metadata")
+		for _, field := range []struct {
+			name    string
+			invalid bool
+			message string
+		}{{"schema_version", d.SchemaVersion != 1 && d.SchemaVersion != 2, "schema_version must be 1 or 2"}, {"importable", !d.Importable, "importable must be true to publish"}, {"legacy_metadata", len(d.LegacyMetadata) > 0, "legacy_metadata must be empty to publish"}} {
+			if field.invalid {
+				issues.add([]any{field.name}, fmt.Errorf("%s", field.message))
+			}
+		}
 	}
 	var err error
-	d, err = d.ResolveJoins()
+	d, err = d.resolveJoins(issues)
 	if err != nil {
-		return err
+		issues.add(nil, err)
 	}
 	if len(d.Sheets) == 0 || len(d.Sheets) > 64 {
-		return fmt.Errorf("provide 1 to 64 sheets")
+		issues.add([]any{"sheets"}, fmt.Errorf("provide 1 to 64 sheets"))
 	}
 	sheets := map[string]Sheet{}
+	sheetPositions := map[string]int{}
 	total := 0
-	for _, s := range d.Sheets {
-		if !safeIdentifier(s.Name) || strings.ToLower(s.Name) != s.Name {
-			return fmt.Errorf("invalid sheet name %q", s.Name)
+	for si, s := range d.Sheets {
+		if err := identifierError(s.Name); err != nil {
+			issues.add([]any{"sheets", si, "name"}, fmt.Errorf("sheet name: %w", err))
+		}
+		if strings.ToLower(s.Name) != s.Name {
+			issues.add([]any{"sheets", si, "name"}, fmt.Errorf("sheet name %q must be lowercase", s.Name))
 		}
 		if _, ok := sheets[strings.ToLower(s.Name)]; ok {
-			return fmt.Errorf("duplicate sheet %q", s.Name)
+			err := fmt.Errorf("duplicate sheet %q", s.Name)
+			issues.add([]any{"sheets", si, "name"}, err)
+			issues.add([]any{"sheets", sheetPositions[strings.ToLower(s.Name)], "name"}, err)
 		}
 		sheets[strings.ToLower(s.Name)] = s
+		sheetPositions[strings.ToLower(s.Name)] = si
 		if len(s.SourceSheets) == 0 || len(s.SourceSheets) > 64 {
-			return fmt.Errorf("sheet %s needs physical source_sheets", s.Name)
+			issues.add([]any{"sheets", si, "source_sheets"}, fmt.Errorf("sheet %s has %d physical source_sheets; provide 1 to 64", s.Name, len(s.SourceSheets)))
 		}
 		physical := map[string]bool{}
-		for _, name := range s.SourceSheets {
-			if strings.TrimSpace(name) == "" || len([]rune(name)) > 31 || strings.ContainsAny(name, ":\\/?*[]\r\n") || physical[strings.ToLower(name)] {
-				return fmt.Errorf("invalid or duplicate source sheet %q", name)
+		physicalPositions := map[string]int{}
+		for pi, name := range s.SourceSheets {
+			var cause string
+			switch {
+			case strings.TrimSpace(name) == "":
+				cause = "is empty or contains only whitespace"
+			case len([]rune(name)) > 31:
+				cause = fmt.Sprintf("has %d characters; maximum is 31", len([]rune(name)))
+			case strings.ContainsAny(name, ":\\/?*[]\r\n"):
+				cause = fmt.Sprintf("contains forbidden character %q", name[strings.IndexAny(name, ":\\/?*[]\r\n")])
+			}
+			if cause != "" {
+				issues.add([]any{"sheets", si, "source_sheets", pi}, fmt.Errorf("source sheet %q %s", name, cause))
+			}
+			if physical[strings.ToLower(name)] {
+				err := fmt.Errorf("duplicate source sheet %q (names are case-insensitive)", name)
+				issues.add([]any{"sheets", si, "source_sheets", pi}, err)
+				issues.add([]any{"sheets", si, "source_sheets", physicalPositions[strings.ToLower(name)]}, err)
 			}
 			physical[strings.ToLower(name)] = true
+			physicalPositions[strings.ToLower(name)] = pi
 		}
 		if len(s.Columns) == 0 {
-			return fmt.Errorf("sheet %s has no columns", s.Name)
+			issues.add([]any{"sheets", si, "columns"}, fmt.Errorf("sheet %s has no columns", s.Name))
 		}
 		total += len(s.Columns)
 		if total > 2048 {
-			return fmt.Errorf("at most 2048 columns are supported")
+			issues.add([]any{"sheets"}, fmt.Errorf("at most 2048 columns are supported"))
 		}
 		cols := map[string]bool{}
+		columnPositions := map[string]int{}
 		columnsByName := map[string]Column{}
 		keys := 0
-		for _, c := range s.Columns {
-			if !safeIdentifier(c.Name) || strings.EqualFold(c.Name, "uuid") || cols[strings.ToLower(c.Name)] {
-				return fmt.Errorf("invalid, reserved, or duplicate column %s.%s", s.Name, c.Name)
+		for ci, c := range s.Columns {
+			if err := identifierError(c.Name); err != nil {
+				issues.add([]any{"sheets", si, "columns", ci, "name"}, fmt.Errorf("column %s.%s: %w", s.Name, c.Name, err))
+			}
+			if strings.EqualFold(c.Name, "uuid") {
+				issues.add([]any{"sheets", si, "columns", ci, "name"}, fmt.Errorf("column name %q is reserved for the generated row identifier", c.Name))
+			}
+			if cols[strings.ToLower(c.Name)] {
+				err := fmt.Errorf("duplicate column %s.%s (names are case-insensitive)", s.Name, c.Name)
+				issues.add([]any{"sheets", si, "columns", ci, "name"}, err)
+				issues.add([]any{"sheets", si, "columns", columnPositions[strings.ToLower(c.Name)], "name"}, err)
 			}
 			cols[strings.ToLower(c.Name)] = true
+			columnPositions[strings.ToLower(c.Name)] = ci
 			columnsByName[c.Name] = c
 			if c.DataType != "text" && c.DataType != "set" {
-				return fmt.Errorf("column %s: data_type must be text or set", c.Name)
+				issues.add([]any{"sheets", si, "columns", ci, "data_type"}, fmt.Errorf("column %s: data_type %q must be text or set", c.Name, c.DataType))
 			}
 			if c.PrimaryKey {
 				keys++
 				if c.DataType != "text" {
-					return fmt.Errorf("primary key %s must be text", c.Name)
+					issues.add([]any{"sheets", si, "columns", ci, "data_type"}, fmt.Errorf("primary key %s must be text", c.Name))
 				}
 			}
-			if c.ExternalSheet != "" && (!safeIdentifier(c.ExternalSheet) || c.DataType != "text") {
-				return fmt.Errorf("external column %s must be text and name a sheet", c.Name)
+			if c.ExternalSheet != "" {
+				if err := identifierError(c.ExternalSheet); err != nil {
+					issues.add([]any{"sheets", si, "columns", ci, "external_sheet"}, fmt.Errorf("external column %s target: %w", c.Name, err))
+				}
+				if c.DataType != "text" {
+					issues.add([]any{"sheets", si, "columns", ci, "data_type"}, fmt.Errorf("external column %s must have text data_type", c.Name))
+				}
 			}
-			if c.Domain != "" && c.Domain != "chemical" && c.Domain != "species" && c.Domain != "publication" {
-				return fmt.Errorf("invalid domain for %s", c.Name)
+			domainValid := c.Domain == "" || c.Domain == "chemical" || c.Domain == "species" || c.Domain == "publication"
+			if !domainValid {
+				issues.add([]any{"sheets", si, "columns", ci, "domain"}, fmt.Errorf("column %s has unknown domain %q; use chemical, species, publication, or empty", c.Name, c.Domain))
 			}
 			inferred := inferredDomain(s.Name, c.ExternalSheet)
-			if c.Domain != "" && inferred != "" && c.Domain != inferred {
-				return fmt.Errorf("column %s.%s belongs to inferred %s domain", s.Name, c.Name, inferred)
+			if domainValid && c.Domain != "" && inferred != "" && c.Domain != inferred {
+				issues.add([]any{"sheets", si, "columns", ci, "domain"}, fmt.Errorf("column %s.%s belongs to inferred %s domain", s.Name, c.Name, inferred))
 			}
 			if d.SchemaVersion >= 2 {
 				domain := c.Domain
 				if inferred != "" {
 					domain = inferred
 				}
-				if c.Classification != nil && domain != "species" {
-					return fmt.Errorf("classification is only available for species column %s.%s", s.Name, c.Name)
+				if domainValid && c.Classification != nil && domain != "species" {
+					issues.add([]any{"sheets", si, "columns", ci, "classification"}, fmt.Errorf("classification is only available for species column %s.%s", s.Name, c.Name))
 				}
-				if c.Smiles && domain != "chemical" {
-					return fmt.Errorf("SMILES is only available for chemical column %s.%s", s.Name, c.Name)
+				if domainValid && c.Smiles && domain != "chemical" {
+					issues.add([]any{"sheets", si, "columns", ci, "smiles"}, fmt.Errorf("SMILES is only available for chemical column %s.%s", s.Name, c.Name))
 				}
-				if c.ListName && domain != "chemical" {
-					return fmt.Errorf("list_name is only available for chemical column %s.%s", s.Name, c.Name)
+				if domainValid && c.ListName && domain != "chemical" {
+					issues.add([]any{"sheets", si, "columns", ci, "list_name"}, fmt.Errorf("list_name is only available for chemical column %s.%s", s.Name, c.Name))
 				}
 				if c.ExternalSheet == "main" {
-					return fmt.Errorf("main is the root sheets group and cannot be a join target")
+					issues.add([]any{"sheets", si, "columns", ci, "external_sheet"}, fmt.Errorf("main is the root sheets group and cannot be a join target"))
 				}
 			}
 			domain := c.Domain
 			if inferred != "" {
 				domain = inferred
 			}
-			if c.ShowOnChemicalPage.Apply && domain != "chemical" {
-				return fmt.Errorf("show_on_chemical_page is only available for chemical column %s.%s", s.Name, c.Name)
+			if domainValid && c.ShowOnChemicalPage.Apply && domain != "chemical" {
+				issues.add([]any{"sheets", si, "columns", ci, "show_on_chemical_page", "apply"}, fmt.Errorf("show_on_chemical_page is only available for chemical column %s.%s", s.Name, c.Name))
 			}
-			if c.ShowOnSpeciesPage.Apply && domain != "species" {
-				return fmt.Errorf("show_on_species_page is only available for species column %s.%s", s.Name, c.Name)
+			if domainValid && c.ShowOnSpeciesPage.Apply && domain != "species" {
+				issues.add([]any{"sheets", si, "columns", ci, "show_on_species_page", "apply"}, fmt.Errorf("show_on_species_page is only available for species column %s.%s", s.Name, c.Name))
 			}
 			if c.Classification != nil && (c.Classification.Level < 0 || c.Classification.Level > 9999 || (c.Classification.Tag != "" && !safeArgument(c.Classification.Tag))) {
-				return fmt.Errorf("invalid classification for %s", c.Name)
+				if c.Classification.Level < 0 || c.Classification.Level > 9999 {
+					issues.add([]any{"sheets", si, "columns", ci, "classification", "level"}, fmt.Errorf("classification level %d must be between 0 and 9999", c.Classification.Level))
+				}
+				if c.Classification.Tag != "" && !safeArgument(c.Classification.Tag) {
+					issues.add([]any{"sheets", si, "columns", ci, "classification", "tag"}, fmt.Errorf("classification tag %q contains forbidden character %q", c.Classification.Tag, c.Classification.Tag[strings.IndexAny(c.Classification.Tag, "[]\r\n\t")]))
+				}
 			}
 			if c.DataType != "set" && len(c.SetChoices) > 0 {
-				return fmt.Errorf("set_choices require set data_type")
+				issues.add([]any{"sheets", si, "columns", ci, "set_choices"}, fmt.Errorf("set_choices require set data_type"))
 			}
 			choices := map[string]bool{}
-			for _, choice := range c.SetChoices {
-				if !safeArgument(choice) || strings.ContainsAny(choice, " _") || strings.IndexFunc(choice, unicode.IsSpace) >= 0 || choice == "<>" || choices[choice] {
-					return fmt.Errorf("invalid or duplicate set choice %q", choice)
+			choicePositions := map[string]int{}
+			for vi, choice := range c.SetChoices {
+				cause := ""
+				switch {
+				case choice == "":
+					cause = "is empty"
+				case strings.ContainsAny(choice, "[]\r\n\t"):
+					cause = fmt.Sprintf("contains forbidden character %q", choice[strings.IndexAny(choice, "[]\r\n\t")])
+				case strings.IndexFunc(choice, unicode.IsSpace) >= 0:
+					cause = "contains whitespace"
+				case strings.Contains(choice, "_"):
+					cause = "contains an underscore"
+				case choice == "<>":
+					cause = "is the reserved empty-set marker"
+				}
+				if cause != "" {
+					issues.add([]any{"sheets", si, "columns", ci, "set_choices", vi}, fmt.Errorf("set choice %q %s", choice, cause))
+				}
+				if choices[choice] {
+					err := fmt.Errorf("duplicate set choice %q", choice)
+					issues.add([]any{"sheets", si, "columns", ci, "set_choices", vi}, err)
+					issues.add([]any{"sheets", si, "columns", ci, "set_choices", choicePositions[choice]}, err)
 				}
 				choices[choice] = true
+				choicePositions[choice] = vi
 			}
-			for _, flag := range c.LegacyFlags {
-				if !identifier.MatchString(flag) || reservedFlag(flag) {
-					return fmt.Errorf("legacy flag %q cannot override structured settings", flag)
+			for fi, flag := range c.LegacyFlags {
+				if err := identifiers.ValidateTypeToken(flag); err != nil {
+					issues.add([]any{"sheets", si, "columns", ci, "legacy_flags", fi}, fmt.Errorf("legacy flag: %w", err))
+				} else if reservedFlag(flag) {
+					issues.add([]any{"sheets", si, "columns", ci, "legacy_flags", fi}, fmt.Errorf("legacy flag %q cannot override structured settings", flag))
 				}
 			}
 			if c.LinkTemplate != "" {
 				if err := validateLink(c.LinkTemplate); err != nil {
-					return fmt.Errorf("column %s: %w", c.Name, err)
+					issues.add([]any{"sheets", si, "columns", ci, "link_template"}, fmt.Errorf("column %s: %w", c.Name, err))
 				}
 			}
 		}
 		if keys > 1 || (s.Name != "main" && keys != 1) {
-			return fmt.Errorf("sheet %s requires exactly one primary key (main may be keyless)", s.Name)
+			err := fmt.Errorf("sheet %s requires exactly one primary key (main may be keyless); found %d", s.Name, keys)
+			if keys == 0 {
+				issues.add([]any{"sheets", si, "columns"}, err)
+			} else {
+				for ci, c := range s.Columns {
+					if c.PrimaryKey {
+						issues.add([]any{"sheets", si, "columns", ci, "primary_key"}, err)
+					}
+				}
+			}
 		}
 		if s.CountColumn != "" {
 			if s.Name != "classification" && s.Name != "structures" {
-				return fmt.Errorf("count_column is only available for classification and structures sheets")
+				issues.add([]any{"sheets", si, "count_column"}, fmt.Errorf("count_column is only available for classification and structures sheets"))
 			}
 			countColumn, ok := columnsByName[s.CountColumn]
-			if !ok || countColumn.DataType != "text" {
-				return fmt.Errorf("count_column %s.%s must name a local text column", s.Name, s.CountColumn)
+			if !ok {
+				issues.add([]any{"sheets", si, "count_column"}, fmt.Errorf("count_column %s.%s does not name a local column (names are case-sensitive)", s.Name, s.CountColumn))
+			} else if countColumn.DataType != "text" {
+				issues.add([]any{"sheets", si, "count_column"}, fmt.Errorf("count_column %s.%s has data_type %q; text is required", s.Name, s.CountColumn, countColumn.DataType))
 			}
 		}
-		for _, c := range s.Columns {
+		for ci, c := range s.Columns {
 			if c.DefaultColumn != "" && (!cols[strings.ToLower(c.DefaultColumn)] || c.DefaultColumn == c.Name) {
-				return fmt.Errorf("unknown or self-referencing default_column %s.%s", s.Name, c.DefaultColumn)
+				cause := "does not name a column in this sheet"
+				if c.DefaultColumn == c.Name {
+					cause = "references itself"
+				}
+				issues.add([]any{"sheets", si, "columns", ci, "default_column"}, fmt.Errorf("default_column %s.%s %s", s.Name, c.DefaultColumn, cause))
 			}
 		}
 		defaults := map[string]string{}
 		for _, c := range s.Columns {
 			defaults[c.Name] = c.DefaultColumn
 		}
-		for _, c := range s.Columns {
+		for ci, c := range s.Columns {
 			seen := map[string]bool{}
 			for name := c.Name; name != ""; name = defaults[name] {
 				if seen[name] {
-					return fmt.Errorf("cyclic defaults at %s.%s", s.Name, name)
+					if name != c.Name || defaults[c.Name] == c.Name {
+						break
+					}
+					issues.add([]any{"sheets", si, "columns", ci, "default_column"}, fmt.Errorf("cyclic defaults at %s.%s", s.Name, name))
+					break
 				}
 				seen[name] = true
 				if _, ok := defaults[name]; !ok {
-					return fmt.Errorf("default column %s must match exact case", name)
+					if defaults[c.Name] != name || !cols[strings.ToLower(name)] {
+						break
+					}
+					issues.add([]any{"sheets", si, "columns", ci, "default_column"}, fmt.Errorf("default column %s must match exact case", name))
+					break
 				}
 			}
 		}
 	}
 	if _, ok := sheets["main"]; !ok {
-		return fmt.Errorf("main sheet is required")
+		issues.add([]any{"sheets"}, fmt.Errorf("main sheet is required"))
 	}
 	if _, ok := sheets["classification"]; !ok {
-		return fmt.Errorf("classification sheet is required")
+		issues.add([]any{"sheets"}, fmt.Errorf("classification sheet is required"))
 	}
-	for _, s := range d.Sheets {
-		for _, c := range s.Columns {
+	for si, s := range d.Sheets {
+		for ci, c := range s.Columns {
 			if c.ExternalSheet != "" {
 				target, ok := sheets[c.ExternalSheet]
 				if !ok {
-					return fmt.Errorf("unknown external_sheet %s", c.ExternalSheet)
+					issues.add([]any{"sheets", si, "columns", ci, "external_sheet"}, fmt.Errorf("unknown external_sheet %s", c.ExternalSheet))
+					continue
 				}
 				found := false
 				for _, key := range target.Columns {
@@ -406,7 +529,7 @@ func (d Document) Validate() error {
 					}
 				}
 				if !found {
-					return fmt.Errorf("external column %s must match the primary column of %s", c.Name, c.ExternalSheet)
+					issues.add([]any{"sheets", si, "columns", ci, "external_sheet"}, fmt.Errorf("external column %s must match the primary column of %s", c.Name, c.ExternalSheet))
 				}
 			}
 		}
@@ -421,19 +544,20 @@ func (d Document) Validate() error {
 			return nil
 		}
 		state[name] = 1
-		for _, c := range sheets[name].Columns {
+		for ci, c := range sheets[name].Columns {
 			if c.ExternalSheet != "" {
 				if err := visit(c.ExternalSheet); err != nil {
-					return err
+					issues.add([]any{"sheets", sheetIndex(d, name), "columns", ci, "external_sheet"}, err)
 				}
 			}
 		}
 		state[name] = 2
 		return nil
 	}
-	for name := range sheets {
+	for _, sheet := range d.Sheets {
+		name := sheet.Name
 		if err := visit(name); err != nil {
-			return err
+			issues.add(nil, err)
 		}
 	}
 	// Public metadata collapses joined columns by name. Reject divergent
@@ -453,11 +577,12 @@ func (d Document) Validate() error {
 	}
 	collect("main")
 	columns := map[string]Column{}
-	for _, s := range d.Sheets {
+	publicPaths := map[string][]any{}
+	for si, s := range d.Sheets {
 		if !public[s.Name] {
 			continue
 		}
-		for _, original := range s.Columns {
+		for ci, original := range s.Columns {
 			c := original
 			for _, setting := range []*Presentation{&c.Search, &c.ShowInResults, &c.ShowOnChemicalPage, &c.ShowOnSpeciesPage} {
 				if !setting.Apply {
@@ -485,17 +610,27 @@ func (d Document) Validate() error {
 			}
 			sort.Strings(c.LegacyFlags)
 			if old, ok := columns[strings.ToLower(c.Name)]; ok && !reflect.DeepEqual(old, c) {
-				return fmt.Errorf("joined column %s has conflicting settings between sheets", c.Name)
+				fields := []string{}
+				oldValue, newValue := reflect.ValueOf(old), reflect.ValueOf(c)
+				for i := 0; i < oldValue.NumField(); i++ {
+					if !reflect.DeepEqual(oldValue.Field(i).Interface(), newValue.Field(i).Interface()) {
+						fields = append(fields, strings.Split(oldValue.Type().Field(i).Tag.Get("json"), ",")[0])
+					}
+				}
+				previous := publicPaths[strings.ToLower(c.Name)][1].(int)
+				err := fmt.Errorf("joined column %s has conflicting settings (%s) between sheets %s and %s", c.Name, strings.Join(fields, ", "), d.Sheets[previous].Name, s.Name)
+				issues.add(publicPaths[strings.ToLower(c.Name)], err)
+				issues.add([]any{"sheets", si, "columns", ci}, err)
 			}
 			columns[strings.ToLower(c.Name)] = c
+			publicPaths[strings.ToLower(c.Name)] = []any{"sheets", si, "columns", ci}
 		}
 	}
 	publicColumns := make([]Column, 0, len(columns))
 	for _, column := range columns {
 		publicColumns = append(publicColumns, column)
 	}
-	_, err = d.ResolveGeneratedSearchColumns(publicColumns)
-	return err
+	d.resolveGeneratedSearchColumns(publicColumns, issues)
 }
 
 // EntityCountColumns returns the configured distinct-value identity for the
@@ -550,26 +685,38 @@ func reservedFlag(s string) bool {
 	return strings.HasPrefix(s, "table_")
 }
 func validateLink(s string) error {
-	if strings.Count(s, "%s") != 1 || strings.ContainsAny(s, "[]\\") {
+	if strings.Count(s, "%s") != 1 {
 		return fmt.Errorf("link_template requires one %%s path placeholder")
+	}
+	if strings.ContainsAny(s, "[]\\") {
+		return fmt.Errorf("link_template contains forbidden character %q", s[strings.IndexAny(s, "[]\\")])
 	}
 	for _, r := range s {
 		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			return fmt.Errorf("link_template contains whitespace or controls")
+			return fmt.Errorf("link_template contains whitespace or control character %q", r)
 		}
 	}
 	u, e := url.Parse(strings.Replace(s, "%s", "value", 1))
 	if e != nil {
-		return fmt.Errorf("invalid link_template")
+		return fmt.Errorf("link_template cannot be parsed: %w", e)
 	}
 	start := 0
 	if strings.HasPrefix(s, "https://") {
 		start = len("https://") + len(u.Host)
-		if u.Hostname() == "" || u.User != nil {
-			return fmt.Errorf("link_template requires fixed HTTPS host")
+		if u.Hostname() == "" {
+			return fmt.Errorf("link_template HTTPS host is empty")
+		}
+		if u.User != nil {
+			return fmt.Errorf("link_template must not contain user credentials")
 		}
 	} else if !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || u.IsAbs() {
-		return fmt.Errorf("link_template requires HTTPS or a root-relative path")
+		if strings.HasPrefix(s, "//") {
+			return fmt.Errorf("link_template uses a protocol-relative URL; use HTTPS or a root-relative path")
+		}
+		if u.IsAbs() {
+			return fmt.Errorf("link_template uses scheme %q; HTTPS is required", u.Scheme)
+		}
+		return fmt.Errorf("link_template relative path must start with /")
 	}
 	end := len(s)
 	if i := strings.IndexAny(s[start:], "?#"); i >= 0 {

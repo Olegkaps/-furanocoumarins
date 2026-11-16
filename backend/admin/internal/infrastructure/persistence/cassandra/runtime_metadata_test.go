@@ -110,3 +110,25 @@ func TestSourceCatalogReadsStructuredDefinitionsOnly(t *testing.T) {
 	_, err := parseCatalogColumns(`[["classification","species","primary search clas[0]","","Species"]]`)
 	require.Error(t, err)
 }
+
+func TestRuntimeMetadataPreservesHiddenFactComment(t *testing.T) {
+	comment := metadata.Column{Name: "observation_note", DataType: "text", FactComment: true, Hidden: true}
+	comment.NormalizePresentation(1)
+	raw, err := json.Marshal(comment)
+	require.NoError(t, err)
+
+	columns, err := toDomainColumnMeta([]*ColumnMeta{{Column: comment.Name, Type: string(raw)}}, metadata.Document{})
+	require.NoError(t, err)
+	require.Len(t, columns, 1)
+	require.True(t, columns[0].FactComment)
+	require.True(t, columns[0].Hidden)
+
+	// Applying a pinned definition updates the marker without changing data.
+	comment.FactComment = false
+	document := metadata.Document{SchemaVersion: 2, Sheets: []metadata.Sheet{
+		{Name: "main", Columns: []metadata.Column{comment}},
+	}}
+	columns, err = toDomainColumnMeta([]*ColumnMeta{{Column: comment.Name, Type: string(raw)}}, document)
+	require.NoError(t, err)
+	require.False(t, columns[0].FactComment)
+}

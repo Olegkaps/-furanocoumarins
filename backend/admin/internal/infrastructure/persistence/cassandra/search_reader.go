@@ -278,6 +278,7 @@ func applyColumnDefinition(column *domainsearch.ColumnMeta, definition metadata.
 	column.PrimaryKey = definition.PrimaryKey
 	column.Domain = definition.Domain
 	column.Reference = definition.Reference
+	column.FactComment = definition.FactComment
 	column.Smiles = definition.Smiles
 	column.ListName = definition.ListName
 	column.Classification = definition.Classification

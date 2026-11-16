@@ -17,6 +17,7 @@ export function detailMeta(item: Metadata): DataMeta {
   const classificationTag = !classification ? null : !classification.tag || classification.tag === "default" ? "original" : classification.tag;
   const rendered = item.link_template ? "link" : classification ? "clas" : item.smiles ? "smiles" : item.reference ? "reference" : "";
   return new DataMeta(rendered, item.column, item.name, item.description, item.link_template ?? "", item.domain === "chemical" ? "chemical" : item.domain === "species" || classification ? "specie" : "ignore", {
+    factComment: item.fact_comment,
     isSet: item.data_type === "set", isListName: item.list_name, classificationLevel, classificationTag,
     showOnChemicalPage: metadataViewApplies(item, "show_on_chemical_page"),
     showOnSpeciesPage: metadataViewApplies(item, "show_on_species_page"),

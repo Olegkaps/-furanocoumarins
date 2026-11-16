@@ -2,7 +2,7 @@ import type { MetadataView, MetadataViews } from "../shared/metadataViews";
 export type MetadataColumn = MetadataViews & {
   name: string; label?: string; description?: string; data_type: "text" | "set";
   primary_key?: boolean; external_sheet?: string; default_column?: string;
-  domain?: "chemical" | "species" | "publication"; reference?: boolean; smiles?: boolean; list_name?: boolean; hidden?: boolean;
+  domain?: "chemical" | "species" | "publication"; reference?: boolean; fact_comment?: boolean; smiles?: boolean; list_name?: boolean; hidden?: boolean;
   example?: string | null;
   classification?: { level: number; tag?: string }; link_template?: string;
   set_choices?: string[]; legacy_flags?: string[];

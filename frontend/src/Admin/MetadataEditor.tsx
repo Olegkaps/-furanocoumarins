@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, getToken, isTokenExists } from "./utils";
 import { Navigate } from "react-router-dom";
 import { clearApiCache } from "../shared/apiCache";
 import "./MetadataEditor.css";
 import MetadataPreview from "./MetadataPreview";
 import MetadataJsonEditor from "./MetadataJsonEditor";
+import { issueLocation, issueRange, jsonSourceRanges, pathKey, syntaxIssue, type MetadataIssue } from "./metadataDiagnostics";
 import { buildMetadataPreview, columnDomain, copyCommonColumn, generatedSearchOptions, reorderPreviewColumns } from "./metadataPreviewModel";
 import type { MetadataColumn as Column, MetadataSheet as Sheet, MetadataDocument as Document, PreviewColumn, GeneratedSearchSetting } from "./metadataPreviewModel";
 import { defaultMetadataViews, metadataViews, type MetadataView } from "../shared/metadataViews";
@@ -40,9 +41,9 @@ export function GeneratedSearchFields({ document, columns, onChange }: { documen
     {options.map(option => {
       const setting = settingFor(option.classification_tag);
       const search = setting?.search ?? { apply: false, order: Math.max(0, ...columns.map(column => column.search.order), ...settings.map(setting => setting.search.order)) + 1 };
-      return <div className="metadata-toolbar" key={option.classification_tag}>
-        <label><input type="checkbox" checked={search.apply} onChange={event => change(option.classification_tag, { ...search, apply: event.target.checked })} />{option.show_name}</label>
-        {search.apply && <label>Search order <input type="number" min={1} value={search.order} onChange={event => change(option.classification_tag, { ...search, order: Number(event.target.value) })} /></label>}
+      return <div className="metadata-toolbar" data-path={pathKey(["generated_search_columns", setting ? settings.indexOf(setting) : -1])} key={option.classification_tag}>
+        <label><input data-field={pathKey(["search", "apply"])} type="checkbox" checked={search.apply} onChange={event => change(option.classification_tag, { ...search, apply: event.target.checked })} />{option.show_name}</label>
+        {search.apply && <label>Search order <input data-field={pathKey(["search", "order"])} type="number" min={1} value={search.order} onChange={event => change(option.classification_tag, { ...search, order: Number(event.target.value) })} /></label>}
       </div>;
     })}
   </fieldset>;
@@ -64,7 +65,7 @@ function parseDraft(raw: string): Document {
     s && typeof s.name === "string" && (s.count_column === undefined || typeof s.count_column === "string") && Array.isArray(s.source_sheets) && s.source_sheets.every(v => typeof v === "string") &&
     Array.isArray(s.columns) && s.columns.every(c => c && typeof c.name === "string" && ["text", "set"].includes(c.data_type) &&
       (["label", "description", "external_sheet", "default_column", "domain", "link_template"] as const).every(key => c[key] === undefined || typeof c[key] === "string") &&
-      (["primary_key", "reference", "smiles", "list_name", "hidden"] as const).every(key => c[key] === undefined || typeof c[key] === "boolean") &&
+      (["primary_key", "reference", "fact_comment", "smiles", "list_name", "hidden"] as const).every(key => c[key] === undefined || typeof c[key] === "boolean") &&
       metadataViews.every(key => c[key] && typeof c[key].apply === "boolean" && typeof c[key].order === "number") &&
       !("result_order" in c) &&
       (c.example == null || typeof c.example === "string") &&
@@ -97,7 +98,9 @@ export default function MetadataEditor() {
   const editor = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const [validation, setValidation] = useState<{ raw: string; valid: boolean; message: string; resolved?: Document }>({ raw: "", valid: false, message: "Loading definition…" });
+  const [validation, setValidation] = useState<{ raw: string; valid: boolean; message: string; issues?: MetadataIssue[]; resolved?: Document }>({ raw: "", valid: false, message: "Loading definition…" });
+
+  const [issueRequest, setIssueRequest] = useState<{ issue: MetadataIssue; raw: string }>();
 
   const openEditor = (column?: PreviewColumn) => {
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -157,15 +160,15 @@ export default function MetadataEditor() {
   useEffect(() => {
     if (busy) return;
     const controller = new AbortController();
-    try { parseDraft(raw); } catch (error) {
-      setValidation({ raw, valid: false, message: (error as Error).message });
+    try { JSON.parse(raw); } catch (error) {
+      setValidation({ raw, valid: false, message: "Invalid JSON", issues: [syntaxIssue(raw, error)] });
       return;
     }
     setValidation({ raw, valid: false, message: "Checking JSON and group rules…" });
     const timer = window.setTimeout(() => {
       void api.post<{ valid: boolean; resolved_document: Document }>("/metadata-versions/validate", { document: JSON.parse(raw) }, { headers: headers(), signal: controller.signal })
-        .then(({ data }) => { if (!controller.signal.aborted) setValidation({ raw, valid: data.valid, resolved: data.resolved_document, message: data.valid ? "Valid JSON and group configuration." : "Invalid metadata definition." }); })
-        .catch(error => { if (!controller.signal.aborted) setValidation({ raw, valid: false, message: error.response?.data?.error || "Validation unavailable. Retry after the backend is reachable." }); });
+        .then(({ data }) => { if (!controller.signal.aborted && currentRaw.current === raw) setValidation({ raw, valid: data.valid, resolved: data.resolved_document, message: data.valid ? "Valid JSON and group configuration." : "Invalid metadata definition." }); })
+        .catch(error => { if (!controller.signal.aborted && currentRaw.current === raw) setValidation({ raw, valid: false, message: error.response?.data?.error || "Validation unavailable. Retry after the backend is reachable.", issues: error.response?.data?.issues }); });
     }, 350);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [raw, busy]);
@@ -257,8 +260,61 @@ export default function MetadataEditor() {
     finally { setBusy(false); }
   };
 
+  const issues = validation.raw === raw ? validation.issues ?? [] : [];
+  const sourceRanges = useMemo(() => jsonSourceRanges(raw), [raw]);
+  const issueControl = (issue: MetadataIssue) => [...(editor.current?.querySelectorAll<HTMLElement>("[data-field]") ?? [])].find(element => {
+    const scope = element.closest<HTMLElement>("[data-path]");
+    return scope && pathKey([...JSON.parse(scope.dataset.path!), ...JSON.parse(element.dataset.field!)]) === pathKey(issue.path);
+  });
+  const navigateIssue = (issue: MetadataIssue) => {
+    openEditor();
+    setMode(doc && mode === "ui" && issueControl(issue) ? "ui" : "json");
+    setIssueRequest({ issue, raw });
+  };
+  useEffect(() => {
+    const root = editor.current;
+    if (!root) return;
+    root.querySelectorAll(".metadata-field-error").forEach(element => element.remove());
+    root.querySelectorAll("[aria-invalid]").forEach(element => { element.removeAttribute("aria-invalid"); element.removeAttribute("title"); });
+
+    root.querySelectorAll<HTMLElement>("[data-path]").forEach(element => {
+      const path = JSON.parse(element.dataset.path!) as (string | number)[];
+      const count = issues.filter(issue => path.every((part, index) => issue.path[index] === part)).length;
+      if (count) element.dataset.errorCount = String(count);
+      else delete element.dataset.errorCount;
+    });
+
+    for (const issue of issues) {
+      const control = issueControl(issue);
+      control?.setAttribute("aria-invalid", "true");
+      control?.setAttribute("title", issue.message);
+      if (control) {
+        const message = document.createElement("small");
+        message.className = "metadata-field-error";
+        message.textContent = issue.message;
+        control.closest("label")?.append(message);
+      }
+    }
+  });
+  useEffect(() => {
+    if (!editorOpen || mode !== "ui" || !issueRequest || issueRequest.raw !== currentRaw.current) return;
+    const control = issueControl(issueRequest.issue);
+    if (!control) return;
+    for (let parent = control.parentElement; parent; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+    }
+    control.focus({ preventScroll: true });
+    control.scrollIntoView({ block: "center" });
+  }, [issueRequest, editorOpen, mode]);
+
   if (!isTokenExists()) return <Navigate to="/login" />;
-  return <div className={`metadata-workbench${editorOpen ? " metadata-workbench--editing" : ""}`}>
+  return <><div className={`metadata-validation${validated ? " is-valid" : ""}`} role="status">
+      <strong>{validation.raw === raw ? validation.message : "Checking JSON and group rules…"}</strong>{validated && <p>0 errors</p>}
+      {issues.length > 0 && <><p>{issues.length} {issues.length === 1 ? "error" : "errors"}</p><ul>{issues.map((issue, index) => {
+        const range = issueRange(raw, issue, sourceRanges);
+        return <li key={index}><button type="button" className="metadata-issue-link" onClick={() => navigateIssue(issue)}>{issueLocation(issue.path) || "Document"} · line {range.line}, column {range.column}: {issue.message}</button></li>;
+      })}</ul></>}
+    </div><div className={`metadata-workbench${editorOpen ? " metadata-workbench--editing" : ""}`}>
     <MetadataPreview document={resolved} validating={previewValidating} onEditColumn={openEditor} onReorderColumns={busy ? undefined : reorderColumns} onOpenEditor={() => openEditor()} editorOpen={editorOpen} />
     <section ref={editor} id="metadata-side-editor" className="metadata-editor" hidden={!editorOpen} aria-labelledby="metadata-title">
     <div className="metadata-panel-heading"><h2 id="metadata-title">Import metadata</h2><button ref={closeButton} className="btn" type="button" onClick={closeEditor}>Close editor</button></div>
@@ -280,20 +336,19 @@ export default function MetadataEditor() {
       </div>
     </div>
     {selected && <p className="metadata-provenance">{versions.find(v => String(v.version) === selected)?.provenance}</p>}
-    <p role="status" className={`metadata-validation ${validated ? "is-valid" : ""}`}>{validation.raw === raw ? validation.message : "Checking JSON and group rules…"}</p>
     {resolved && <JoinSummary document={resolved} />}
     {doc?.importable === false && <p role="alert">This historical snapshot is incomplete and cannot be used for imports. Its original declarations are retained in JSON. Supply the worksheet mappings and column definitions, then set importable to true before publishing.</p>}
-    {mode === "json" ? <MetadataJsonEditor value={raw} enabled={editorOpen && !busy} onChange={value => { setRaw(value); setDirty(true); }} /> : doc && <div>
+    {mode === "json" ? <MetadataJsonEditor issues={issues} request={issueRequest} value={raw} enabled={editorOpen && !busy} onChange={value => { setRaw(value); setDirty(true); }} /> : doc && <div>
       <GeneratedSearchFields document={doc} columns={buildMetadataPreview(resolved ?? doc).columns} onChange={update} />
-      {doc.sheets.map((sheet, si) => <details className="metadata-sheet" key={si} open={doc.sheets.length === 1 ? true : undefined}>
+      {doc.sheets.map((sheet, si) => <details className="metadata-sheet" data-path={pathKey(["sheets", si])} key={si} open={doc.sheets.length === 1 ? true : undefined}>
         <summary>{sheet.name || "Unnamed sheets group"} <span>· {sheet.columns.length} columns · {sheet.source_sheets.join(", ")}</span></summary>
         <div className="metadata-fields">
-          <label>Sheets group name <input value={sheet.name} disabled={sheet.name === "main"} onChange={e => updateSheet(si, { ...sheet, name: e.target.value })} /></label>
-          <label>Group primary key<select value={sheet.columns.findIndex(c => c.primary_key) < 0 ? "" : String(sheet.columns.findIndex(c => c.primary_key))} onChange={e => updateSheet(si, { ...sheet, columns: sheet.columns.map((c, i) => ({ ...c, primary_key: e.target.value !== "" && i === Number(e.target.value) })) })}>
+          <label>Sheets group name <input data-field={pathKey(["name"])} value={sheet.name} disabled={sheet.name === "main"} onChange={e => updateSheet(si, { ...sheet, name: e.target.value })} /></label>
+          <label>Group primary key<select data-field={pathKey(["columns"])} value={sheet.columns.findIndex(c => c.primary_key) < 0 ? "" : String(sheet.columns.findIndex(c => c.primary_key))} onChange={e => updateSheet(si, { ...sheet, columns: sheet.columns.map((c, i) => ({ ...c, primary_key: e.target.value !== "" && i === Number(e.target.value) })) })}>
             <option value="" disabled={sheet.name !== "main"}>{sheet.name === "main" ? "Generated row key (no workbook key)" : "Select one primary key"}</option>
             {sheet.columns.map((c, i) => <option key={i} value={i} disabled={c.data_type !== "text" || !c.name}>{c.name || "Unnamed column"}</option>)}
           </select></label>
-          {["classification", "structures"].includes(sheet.name) && <label>Count {sheet.name === "classification" ? "species" : "chemicals"} by<select value={sheet.count_column || ""} onChange={e => updateSheet(si, { ...sheet, count_column: e.target.value || undefined })}>
+          {["classification", "structures"].includes(sheet.name) && <label>Count {sheet.name === "classification" ? "species" : "chemicals"} by<select data-field={pathKey(["count_column"])} value={sheet.count_column || ""} onChange={e => updateSheet(si, { ...sheet, count_column: e.target.value || undefined })}>
             <option value="">Primary key (default{sheet.columns.find(c => c.primary_key)?.name ? `: ${sheet.columns.find(c => c.primary_key)?.name}` : ""})</option>
             {sheet.columns.filter(c => c.name && c.data_type === "text").map(c => <option key={c.name} value={c.name}>{c.label ? `${c.label} (${c.name})` : c.name}</option>)}
           </select><small>Count distinct non-empty values in tree and results entity-count modes. Page links and record identities stay unchanged.</small></label>}
@@ -301,7 +356,7 @@ export default function MetadataEditor() {
         <SheetNames names={sheet.source_sheets} onChange={names => updateSheet(si, { ...sheet, source_sheets: names })} />
         <p>One specification applies to every worksheet above. Use <code>structures</code> for chemicals, <code>classification</code> for species, and <code>publications</code> for future publication data.</p>
         <CommonColumns sheet={sheet} sheets={doc.sheets} onChange={columns => updateSheet(si, { ...sheet, columns })} />
-        {sheet.columns.map((column, ci) => <ColumnEditor key={ci} column={column} sheet={sheet} sheets={doc.sheets}
+        {sheet.columns.map((column, ci) => <ColumnEditor path={["sheets", si, "columns", ci]} key={ci} column={column} sheet={sheet} sheets={doc.sheets}
           resolvedColumn={resolved?.sheets.find(s => s.name === sheet.name)?.columns.find(c => c.name === column.name)}
           onChange={next => updateSheet(si, { ...sheet, columns: sheet.columns.map((c, i) => i === ci ? next : c) })}
           onRemove={() => { if (window.confirm(`Remove column ${column.name || ci + 1} from this draft?`)) updateSheet(si, { ...sheet, columns: sheet.columns.filter((_, i) => i !== ci) }); }} />)}
@@ -325,29 +380,29 @@ export default function MetadataEditor() {
       <button type="button" className="btn btn-primary" disabled={busy || checkingApply || !validated || doc?.importable === false} onClick={() => void save()}>{busy ? "Please wait…" : "Save as new version"}</button>
     </div>
     </fieldset>
-  </section></div>;
+  </section></div></>;
 }
 
-function ColumnEditor({ column: c, resolvedColumn, sheet, sheets, onChange, onRemove }: { column: Column; resolvedColumn?: Column; sheet: Sheet; sheets: Sheet[]; onChange: (column: Column) => void; onRemove: () => void }) {
+function ColumnEditor({ path, column: c, resolvedColumn, sheet, sheets, onChange, onRemove }: { path: (string | number)[]; column: Column; resolvedColumn?: Column; sheet: Sheet; sheets: Sheet[]; onChange: (column: Column) => void; onRemove: () => void }) {
   const target = resolvedColumn?.external_sheet || c.external_sheet;
   const inferredDomain = columnDomain(sheet.name, { ...c, external_sheet: target, domain: undefined });
   const domain = inferredDomain || c.domain;
-  const text = (key: "name" | "label" | "description" | "link_template", label: string) => <label>{label}<input value={c[key] ?? ""} onChange={e => onChange({ ...c, [key]: e.target.value })} /></label>;
+  const text = (key: "name" | "label" | "description" | "link_template", label: string) => <label>{label}<input data-field={pathKey([key])} value={c[key] ?? ""} onChange={e => onChange({ ...c, [key]: e.target.value })} /></label>;
   const views: [MetadataView, string][] = [["search", "Use in search"], ["show_in_results", "Show in results table"], ["show_on_chemical_page", "Show on chemical page"], ["show_on_species_page", "Show on species page"]];
-  const flags: ["smiles" | "list_name" | "reference" | "hidden", string][] = [...(domain === "chemical" ? [["smiles", "SMILES structure"] as ["smiles", string], ["list_name", "Use as chemical list name"] as ["list_name", string]] : []), ["reference", "Publication references"], ["hidden", "Hide from all views (overrides display)"]];
+  const flags: ["smiles" | "list_name" | "reference" | "fact_comment" | "hidden", string][] = [...(domain === "chemical" ? [["smiles", "SMILES structure"] as ["smiles", string], ["list_name", "Use as chemical list name"] as ["list_name", string]] : []), ["reference", "Publication references"], ...(sheet.name === "main" ? [["fact_comment", "Fact comment (non-empty marks the observation untrusted)"] as ["fact_comment", string]] : []), ["hidden", "Hide from all views (overrides display)"]];
   const title = `${c.name || "New column"}${c.primary_key ? " · Primary key" : ""}`;
-  return <details className="metadata-column" data-sheet={sheet.name} data-column={c.name}>
+  return <details className="metadata-column" data-path={pathKey(path)} data-sheet={sheet.name} data-column={c.name}>
     <summary>{title}</summary>
     <fieldset className="metadata-column-body" aria-label={title}>
     <p className="metadata-column-shared">Common to: {sheets.filter(s => s.columns.some(other => other.name === c.name)).map(s => s.name || "Unnamed group").join(", ")}. {target ? `Joins ${sheet.name}.${c.name} to ${target}.${c.name}.` : "No join on this column."}</p>
     <div className="metadata-fields">
       {text("name", "Column name")}{text("label", "Display label")}{text("description", "Description")}
-      <label>Data type<select value={c.data_type} onChange={e => onChange({ ...c, data_type: e.target.value as Column["data_type"], set_choices: undefined })}><option value="text">Text</option><option value="set" disabled={c.primary_key || Boolean(target)}>Set of text values</option></select></label>
-      <label>Entity<select value={c.domain ?? ""} onChange={e => { const next = e.target.value || undefined; const effective = inferredDomain || next; onChange({ ...c, domain: next as Column["domain"], classification: effective === "species" ? c.classification : undefined, smiles: effective === "chemical" ? c.smiles : undefined, list_name: effective === "chemical" ? c.list_name : undefined }); }}><option value="">{inferredDomain ? `Automatic (${inferredDomain})` : "General"}</option>{(["chemical", "species", "publication"] as const).map(entity => <option key={entity} value={entity} disabled={Boolean(inferredDomain) && inferredDomain !== entity}>{entity === "publication" ? "Publication (future use)" : entity === "chemical" ? "Chemical" : "Species"}</option>)}</select></label>
-      <label>Example (optional)<input value={c.example ?? ""} placeholder={`value from column ${c.name || "X"}`} onChange={e => onChange({ ...c, example: e.target.value === "" ? null : e.target.value })} /><small>Empty is stored as null. It never prevents a preview.</small></label>
+      <label>Data type<select data-field={pathKey(["data_type"])} value={c.data_type} onChange={e => onChange({ ...c, data_type: e.target.value as Column["data_type"], set_choices: undefined })}><option value="text">Text</option><option value="set" disabled={c.primary_key || Boolean(target)}>Set of text values</option></select></label>
+      <label>Entity<select data-field={pathKey(["domain"])} value={c.domain ?? ""} onChange={e => { const next = e.target.value || undefined; const effective = inferredDomain || next; onChange({ ...c, domain: next as Column["domain"], classification: effective === "species" ? c.classification : undefined, smiles: effective === "chemical" ? c.smiles : undefined, list_name: effective === "chemical" ? c.list_name : undefined }); }}><option value="">{inferredDomain ? `Automatic (${inferredDomain})` : "General"}</option>{(["chemical", "species", "publication"] as const).map(entity => <option key={entity} value={entity} disabled={Boolean(inferredDomain) && inferredDomain !== entity}>{entity === "publication" ? "Publication (future use)" : entity === "chemical" ? "Chemical" : "Species"}</option>)}</select></label>
+      <label>Example (optional)<input data-field={pathKey(["example"])} value={c.example ?? ""} placeholder={`value from column ${c.name || "X"}`} onChange={e => onChange({ ...c, example: e.target.value === "" ? null : e.target.value })} /><small>Empty is stored as null. It never prevents a preview.</small></label>
     </div>
-    <div className="metadata-view-settings">{views.map(([key, label]) => <fieldset key={key} aria-label={label}><label><input type="checkbox" checked={c[key].apply} onChange={e => onChange({ ...c, [key]: { ...c[key], apply: e.target.checked } })} />{label}</label>{c[key].apply && <label className="metadata-view-order">Order<input aria-label={`${label} order (starts at 1)`} type="number" min="1" step="1" value={c[key].order || ""} onChange={e => onChange({ ...c, [key]: { ...c[key], order: Number(e.target.value) } })} /></label>}</fieldset>)}</div>
-    <div className="metadata-flags">{flags.map(([key, label]) => <label key={key}><input type="checkbox" checked={Boolean(c[key])} onChange={e => onChange({ ...c, [key]: e.target.checked })} />{label}</label>)}</div>
+    <div className="metadata-view-settings">{views.map(([key, label]) => <fieldset key={key} aria-label={label}><label><input data-field={pathKey([key, "apply"])} type="checkbox" checked={c[key].apply} onChange={e => onChange({ ...c, [key]: { ...c[key], apply: e.target.checked } })} />{label}</label>{c[key].apply && <label className="metadata-view-order">Order<input data-field={pathKey([key, "order"])} aria-label={`${label} order (starts at 1)`} type="number" min="1" step="1" value={c[key].order || ""} onChange={e => onChange({ ...c, [key]: { ...c[key], order: Number(e.target.value) } })} /></label>}</fieldset>)}</div>
+    <div className="metadata-flags">{flags.map(([key, label]) => <label key={key}><input data-field={pathKey([key])} type="checkbox" checked={Boolean(c[key])} onChange={e => onChange({ ...c, [key]: e.target.checked })} />{label}</label>)}</div>
     {c.data_type === "set" && <small>Available values come from imported data.</small>}
     {c.smiles && domain !== "chemical" && <p role="alert">SMILES is only allowed for chemicals. <button type="button" className="btn" onClick={() => onChange({ ...c, smiles: undefined })}>Remove SMILES setting</button></p>}
     {c.list_name && domain !== "chemical" && <p role="alert">Chemical list names are only allowed for chemicals. <button type="button" className="btn" onClick={() => onChange({ ...c, list_name: undefined })}>Remove list-name setting</button></p>}
@@ -355,10 +410,10 @@ function ColumnEditor({ column: c, resolvedColumn, sheet, sheets, onChange, onRe
     <details><summary>Defaults, links{domain === "species" ? " and classification" : ""}</summary>
       {c.legacy_flags && c.legacy_flags.length > 0 && <p>Preserved legacy flags: {c.legacy_flags.join(", ")}. Edit these in JSON if needed.</p>}
       <div className="metadata-fields">
-        <label>Default from column<select value={c.default_column ?? ""} onChange={e => onChange({ ...c, default_column: e.target.value || undefined })}><option value="">No default</option>{sheet.columns.filter(other => other.name !== c.name).map((other, i) => <option key={i} value={other.name}>{other.name}</option>)}</select></label>
+        <label>Default from column<select data-field={pathKey(["default_column"])} value={c.default_column ?? ""} onChange={e => onChange({ ...c, default_column: e.target.value || undefined })}><option value="">No default</option>{sheet.columns.filter(other => other.name !== c.name).map((other, i) => <option key={i} value={other.name}>{other.name}</option>)}</select></label>
         {text("link_template", "Link template (HTTPS path with %s)")}
-        {domain === "species" && <label>Classification level (optional)<input type="number" min="0" step="1" value={c.classification?.level ?? ""} onChange={e => onChange({ ...c, classification: e.target.value === "" ? undefined : { ...c.classification, level: Number(e.target.value) } })} /></label>}
-        {domain === "species" && c.classification && <label>Classification source tag<input value={c.classification.tag ?? ""} onChange={e => onChange({ ...c, classification: { level: c.classification!.level, tag: e.target.value } })} /></label>}
+        {domain === "species" && <label>Classification level (optional)<input data-field={pathKey(["classification", "level"])} type="number" min="0" step="1" value={c.classification?.level ?? ""} onChange={e => onChange({ ...c, classification: e.target.value === "" ? undefined : { ...c.classification, level: Number(e.target.value) } })} /></label>}
+        {domain === "species" && c.classification && <label>Classification source tag<input data-field={pathKey(["classification", "tag"])} value={c.classification.tag ?? ""} onChange={e => onChange({ ...c, classification: { level: c.classification!.level, tag: e.target.value } })} /></label>}
       </div>
     </details>
     <button className="btn btn-danger" type="button" onClick={onRemove}>Remove column</button>
@@ -370,7 +425,7 @@ function SheetNames({ names, onChange }: { names: string[]; onChange: (names: st
   const move = (index: number, delta: number) => { const next = [...names]; [next[index], next[index + delta]] = [next[index + delta], next[index]]; onChange(next); };
   return <fieldset className="metadata-sheet-names"><legend>Workbook sheets</legend>
     <ol>{names.map((name, index) => <li key={index}>
-      <input aria-label={`Workbook sheet ${index + 1}`} value={name} onChange={e => onChange(names.map((value, i) => i === index ? e.target.value : value))} />
+      <input data-field={pathKey(["source_sheets", index])} aria-label={`Workbook sheet ${index + 1}`} value={name} onChange={e => onChange(names.map((value, i) => i === index ? e.target.value : value))} />
       <button className="btn" type="button" aria-label={`Move sheet ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
       <button className="btn" type="button" aria-label={`Move sheet ${index + 1} down`} disabled={index === names.length - 1} onClick={() => move(index, 1)}>↓</button>
       <button className="btn" type="button" aria-label={`Remove sheet ${index + 1}`} onClick={() => onChange(names.filter((_, i) => i !== index))}>Remove</button>

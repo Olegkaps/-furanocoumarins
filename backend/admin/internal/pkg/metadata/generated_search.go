@@ -32,8 +32,14 @@ func ClassificationTag(tag string) string {
 // ResolveGeneratedSearchColumns pairs visible physical ranks within a source.
 // Physical search flags are independent of the generated column's search flag.
 func (d Document) ResolveGeneratedSearchColumns(columns []Column) ([]ResolvedGeneratedSearchColumn, error) {
+	issues := &ValidationError{}
+	resolved := d.resolveGeneratedSearchColumns(columns, issues)
+	return resolved, issues.err()
+}
+
+func (d Document) resolveGeneratedSearchColumns(columns []Column, issues *ValidationError) []ResolvedGeneratedSearchColumn {
 	if d.GeneratedSearchColumns == nil {
-		return nil, nil
+		return nil
 	}
 	ranks := map[string][2][]string{}
 	for _, column := range columns {
@@ -47,20 +53,31 @@ func (d Document) ResolveGeneratedSearchColumns(columns []Column) ([]ResolvedGen
 		ranks[tag] = pair
 	}
 	resolved := make([]ResolvedGeneratedSearchColumn, 0, len(*d.GeneratedSearchColumns))
-	tags, orders := map[string]bool{}, map[int]bool{}
-	for _, configured := range *d.GeneratedSearchColumns {
+	tags, orders := map[string]int{}, map[int]int{}
+	for i, configured := range *d.GeneratedSearchColumns {
 		tag := ClassificationTag(configured.ClassificationTag)
-		if tags[tag] || configured.Search.Order < 1 || (configured.Search.Apply && orders[configured.Search.Order]) {
-			return nil, fmt.Errorf("generated search columns require unique sources and positive, distinct enabled search orders")
+		if other, ok := tags[tag]; ok {
+			err := fmt.Errorf("generated search columns require unique sources: classification tag %q repeats source %q", configured.ClassificationTag, (*d.GeneratedSearchColumns)[other].ClassificationTag)
+			issues.add([]any{"generated_search_columns", i, "classification_tag"}, err)
+			issues.add([]any{"generated_search_columns", other, "classification_tag"}, err)
 		}
-		tags[tag] = true
+		if configured.Search.Order < 1 {
+			issues.add([]any{"generated_search_columns", i, "search", "order"}, fmt.Errorf("generated search columns require positive search orders; got %d", configured.Search.Order))
+		}
+		if other, ok := orders[configured.Search.Order]; configured.Search.Apply && ok {
+			err := fmt.Errorf("generated search columns require distinct enabled search orders: order %d is shared by sources %q and %q", configured.Search.Order, (*d.GeneratedSearchColumns)[other].ClassificationTag, configured.ClassificationTag)
+			issues.add([]any{"generated_search_columns", i, "search", "order"}, err)
+			issues.add([]any{"generated_search_columns", other, "search", "order"}, err)
+		}
+		tags[tag] = i
 		if !configured.Search.Apply {
 			continue
 		}
-		orders[configured.Search.Order] = true
+		orders[configured.Search.Order] = i
 		pair := ranks[tag]
 		if len(pair[0]) != 1 || len(pair[1]) != 1 {
-			return nil, fmt.Errorf("generated search source %q requires one visible species rank 0 and genus rank 1 in the joined columns", configured.ClassificationTag)
+			issues.add([]any{"generated_search_columns", i, "classification_tag"}, fmt.Errorf("generated search source %q has %d visible species rank 0 columns and %d visible genus rank 1 columns in the joined columns; exactly one of each is required", configured.ClassificationTag, len(pair[0]), len(pair[1])))
+			continue
 		}
 		label := configured.Label
 		if label == "" {
@@ -76,5 +93,5 @@ func (d Document) ResolveGeneratedSearchColumns(columns []Column) ([]ResolvedGen
 			Search: configured.Search, ClassificationTag: tag,
 		})
 	}
-	return resolved, nil
+	return resolved
 }

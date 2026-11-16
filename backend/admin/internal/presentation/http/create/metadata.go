@@ -125,7 +125,11 @@ func metadataDraftError(c *fiber.Ctx, err error) error {
 	if errors.Is(err, errMetadataTooLarge) {
 		return c.Status(fiber.StatusRequestEntityTooLarge).JSON(response.ErrorResponse{Error: err.Error()})
 	}
-	return response.Resp400(c, err)
+	var validation *metadata.ValidationError
+	if errors.As(err, &validation) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error(), "issues": validation.Issues})
+	}
+	return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error(), "issues": []metadata.ValidationIssue{{Path: []any{}, Message: err.Error()}}})
 }
 
 func metadataUnavailable(c *fiber.Ctx, err error) error {

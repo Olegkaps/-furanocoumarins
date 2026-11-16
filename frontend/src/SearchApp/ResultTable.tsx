@@ -24,7 +24,8 @@ import DataRows from "./RowsData";
 import { type CountMode } from "./PhylogeneticTree";
 import { InfoTip } from "../shared/ui/InfoTip";
 import { useSavedSearchWorkspace } from "./SavedSearchWorkspace";
-import { substancePagePath } from "../shared/substanceUrl";
+import { ChemicalPageLink } from "../features/editable-page/ChemicalPageLink";
+import { isCommentedFact } from "../shared/factTrust";
 import { taxonPath, type TaxonLink } from "../TaxonPage/taxonPage";
 import { QueryCompareBar, type CompareSeries } from "./QueryCompareBar";
 import { CitationPopover } from "../shared/ui/CitationPopover";
@@ -76,12 +77,16 @@ type SelectOption = {
   label: string;
   count: number;
   seriesCounts?: Array<{ color: string; n: number }>;
+  factStates?: Map<string, boolean>;
+  facts?: number;
+  commented?: number;
 };
 
 type OptionAggregate = {
   value: string;
   label: string;
   total: number;
+  factStates: Map<string, boolean>;
   counterparts: Set<string>;
   articles: Set<string>;
 };
@@ -152,6 +157,7 @@ function buildOptions(
   grouping: Grouping,
 ): SelectOption[] {
   const aggregates = new Map<string, OptionAggregate>();
+  const comments = meta.filter(column => column.fact_comment).map(column => column.name);
   rows.forEach((dr) => {
     const v = groupValue(dr, kind, grouping);
     if (!v) return;
@@ -161,6 +167,7 @@ function buildOptions(
         value: v,
         label: labelForGroup(dr, meta, kind, v, grouping),
         total: 0,
+        factStates: new Map(),
         counterparts: new Set<string>(),
         articles: new Set<string>(),
       };
@@ -169,7 +176,8 @@ function buildOptions(
       const label = labelForGroup(dr, meta, kind, v, grouping);
       if (label) agg.label = label;
     }
-    agg.total += dr.total_length;
+    agg.total += dr.value_rows.length;
+    dr.value_rows.forEach(row => agg.factStates.set(observationIdentity(row, dr), isCommentedFact(row, comments)));
     const counterpart = groupCount(dr, kind === "specie" ? "chemical" : "specie", grouping);
     if (isConfiguredCountValue(counterpart)) agg.counterparts.add(counterpart);
     if (mode === "articles") {
@@ -182,6 +190,9 @@ function buildOptions(
     .map((agg) => ({
       value: agg.value,
       label: agg.label,
+      factStates: agg.factStates,
+      facts: agg.factStates.size,
+      commented: [...agg.factStates.values()].filter(Boolean).length,
       count:
         mode === "chemicals"
           ? agg.counterparts.size
@@ -232,11 +243,14 @@ function buildOptionsWithSeries(
         color,
         n: options.get(value)?.count ?? 0,
       }));
+      const factStates = new Map(optionMaps.flatMap(series => [...(series.options.get(value)?.factStates ?? [])]));
       return {
         value,
         label: labels.get(value) ?? value,
         count: seriesCounts.reduce((acc, s) => acc + s.n, 0),
         seriesCounts,
+        facts: factStates.size,
+        commented: [...factStates.values()].filter(Boolean).length,
       };
     });
 }
@@ -320,7 +334,12 @@ function labelForGroup(dr: DataRows, meta: DataMeta[], kind: "specie" | "chemica
   return labelForDataRow(dr, meta, kind) || (value.startsWith("id:") ? value.slice(3) : value);
 }
 
-/** Build DataRows from raw search rows using already-parsed meta + key columns. */
+/** Preserve original observation identity without adding export/display columns. */
+const observationIDs = new WeakMap<Map<string, string>, string>();
+function observationIdentity(row: Map<string, string>, group: DataRows): string {
+  return observationIDs.get(row) ?? JSON.stringify([group.specie_val, group.chemical_val, [...row].sort(([a], [b]) => a.localeCompare(b))]);
+}
+
 const groupedRowsCache = new WeakMap<object, {
   meta: DataMeta[];
   chemKey: string;
@@ -381,6 +400,9 @@ export function rowsFromResponseData(
         new DataRows(specie_row, specieKey, speciesCountKey, chem_row, chemKey, chemicalCountKey, []),
       );
     }
+    observationIDs.set(value_row, data_item.uuid != null
+      ? JSON.stringify(["uuid", data_item.uuid])
+      : JSON.stringify(Object.keys(data_item).sort().map(column => [column, data_item[column]])));
     map.get(key)?.add_row(value_row);
   });
   const rows = [...map.values()];
@@ -432,21 +454,23 @@ type ResultValueRow = {
   chemical: string;
 };
 
-function mergeValueRowsFromSeries(
+export function mergeValueRowsFromSeries(
   filteredBySeries: SeriesRowSet[],
   refColumns: string[],
+  commentColumns: string[] = [],
 ): ResultValueRow[] {
   const seen = new Set<string>();
   const out: ResultValueRow[] = [];
   filteredBySeries.forEach(({ rows }) => {
     rows.forEach((dr) => {
       dr.value_rows.forEach((row) => {
-        const key = resultRowIdentity(
+        const identity = resultRowIdentity(
           dr.specie_val,
           dr.chemical_val,
           row,
           refColumns,
         );
+        const key = JSON.stringify([identity, commentColumns.map(column => [column, row.get(column) ?? ""])]);
         if (seen.has(key)) return;
         seen.add(key);
         out.push({
@@ -639,6 +663,7 @@ export function ResultTableBody({
   meta: Array<DataMeta>;
   articleSeriesColors?: Map<string, string[]>;
 }) {
+  const commentColumns = meta.filter(column => column.fact_comment).map(column => column.name);
   return (
     <tbody>
       {rows.map((row, rowIdx) => (
@@ -655,6 +680,7 @@ export function ResultTableBody({
             return (
               <td
                 key={meta_val.name}
+                className={isRef && isCommentedFact(row.values, commentColumns) ? "fact-reference--commented" : undefined}
                 style={{
                   minWidth: isRef ? "200px" : "120px",
                   maxWidth: isRef ? "360px" : "220px",
@@ -881,6 +907,7 @@ export function RankedSelectList({
           >
             <span className="ranked-select-list__index">{start + i + 1}.</span>
             <span className="ranked-select-list__value">{opt.label}</span>
+            {Boolean(opt.commented) && Boolean(opt.facts) && <span className="fact-trust-strip" aria-hidden="true" style={{ width: `${100 * opt.commented! / opt.facts!}%` }} /> }
             <span className="ranked-select-list__count" title={countModeLabel}
               aria-label={(opt.seriesCounts?.length ?? 0) > 1 ? undefined : `${countModeLabel}: ${opt.count}`}>
               {(() => {
@@ -911,6 +938,7 @@ export function RankedSelectList({
                 );
               })()}
             </span>
+            {opt.facts !== undefined && <small className="fact-trust-summary">{opt.facts - (opt.commented ?? 0)} trusted facts · {opt.commented ?? 0}/{opt.facts} commented</small>}
           </button>
         </li>
       ))}
@@ -1004,13 +1032,13 @@ function SidePanel({
         <>
           {kind === "chemical" && (Boolean(entityID) || Boolean(smilesLink)) && (
             <p style={{ textAlign: "center", marginTop: 8, marginBottom: 12 }}>
-              <Link
-                to={entityID ? `/chemical/${encodeURIComponent(entityID)}` : substancePagePath(smilesLink ?? "")}
+              <ChemicalPageLink
+                id={entityID} smiles={smilesLink}
                 className="link-button"
               >
                 Open substance page
                 <ChevronRight />
-              </Link>
+              </ChemicalPageLink>
             </p>
           )}
           {taxonLink && (
@@ -1161,7 +1189,7 @@ function ResultsWorkspace({
   }));
   const showPublications = previewSpecie !== "" || previewChemical !== "";
   const valueRows = showPublications
-    ? mergeValueRowsFromSeries(previewFilteredBySeries, refColumns)
+    ? mergeValueRowsFromSeries(previewFilteredBySeries, refColumns, meta.filter(column => column.fact_comment).map(column => column.name))
     : [];
   const articleSeriesColors =
     showPublications && seriesRowSets.length > 1

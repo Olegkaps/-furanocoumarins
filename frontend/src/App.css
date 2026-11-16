@@ -1733,6 +1733,8 @@ tfoot td {
 }
 
 .tree-viewport {
+  -webkit-user-select: none;
+  user-select: none;
   width: calc(100vw - 16px);
   margin-left: calc(50% - 50vw + 8px);
   height: calc(100vh - 200px);
@@ -1756,4 +1758,31 @@ tfoot td {
   width: max-content;
   will-change: transform;
   background: var(--color-surface);
+}
+
+/* Commented observations retain their article controls and comparison markers. */
+.fact-reference--commented,
+.fact-reference--commented .citation-popover__trigger {
+  color: #c23939;
+}
+
+.ranked-select-list__item {
+  position: relative;
+}
+
+.fact-trust-summary {
+  grid-column: 2 / -1;
+  display: block;
+  font-size: 0.7rem;
+  font-weight: normal;
+  color: var(--color-muted);
+}
+
+.fact-trust-strip {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: #c23939;
+  pointer-events: none;
 }

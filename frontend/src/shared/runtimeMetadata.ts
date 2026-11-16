@@ -9,6 +9,7 @@ export type RuntimeMetadataColumn = Partial<MetadataViews> & {
   primary_key?: boolean;
   domain?: "chemical" | "species" | "publication";
   reference?: boolean;
+  fact_comment?: boolean;
   smiles?: boolean;
   list_name?: boolean;
   classification?: { level: number; tag?: string };

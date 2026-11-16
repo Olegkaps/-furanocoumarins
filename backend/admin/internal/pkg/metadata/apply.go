@@ -64,7 +64,7 @@ func ApplyIncompatibilities(current, next Document) []string {
 func applyStorageColumn(sheet string, c Column) Column {
 	c.Label, c.Description, c.LinkTemplate = "", "", ""
 	c.Example, c.SetChoices, c.LegacyFlags = nil, nil, nil
-	c.Hidden = false
+	c.Hidden, c.FactComment = false, false
 	c.Search, c.ShowInResults, c.ShowOnChemicalPage, c.ShowOnSpeciesPage = Presentation{}, Presentation{}, Presentation{}, Presentation{}
 	if domain := inferredDomain(sheet, c.ExternalSheet); domain != "" {
 		c.Domain = domain

@@ -15,6 +15,7 @@ type ColumnMeta struct {
 	PrimaryKey         bool                     `json:"primary_key,omitempty"`
 	Domain             string                   `json:"domain,omitempty"`
 	Reference          bool                     `json:"reference,omitempty"`
+	FactComment        bool                     `json:"fact_comment,omitempty"`
 	Smiles             bool                     `json:"smiles,omitempty"`
 	ListName           bool                     `json:"list_name,omitempty"`
 	Classification     *metadata.Classification `json:"classification,omitempty"`

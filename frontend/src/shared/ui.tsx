@@ -154,6 +154,7 @@ export const ZoomableContainer = forwardRef<
       if (e.button !== 0) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("a, button, input, select, textarea, label")) return;
+      e.preventDefault();
       dragging.current = true;
       lastPointer.current = { x: e.clientX, y: e.clientY };
       el.setPointerCapture(e.pointerId);

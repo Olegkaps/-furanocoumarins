@@ -81,6 +81,7 @@ func NewApp(container *app.Container) *fiber.App {
 	app.Get("/catalog/chemicals/:id/stereoisomers", catalog.Stereoisomers)
 	app.Get("/catalog/:kind/:id", catalog.Get)
 	app.Get("/pages/:name", pages.GetPage)
+	app.Post("/pages/status", pages.Status)
 	app.Get("/taxa/:rank", pages.GetTaxon)
 	app.Get("/taxa/:rank/availability", pages.GetTaxonAvailability)
 	app.Get("/taxa/:rank/external-ids", pages.GetTaxonExternalIDs)

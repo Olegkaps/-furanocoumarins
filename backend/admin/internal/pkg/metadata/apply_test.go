@@ -24,6 +24,7 @@ func TestMetadataApplyAllowsStoredValueViewsWithoutReimport(t *testing.T) {
 	c.Label, c.Description, c.LinkTemplate, c.Hidden = "Notes", "New description", "/notes/%s", true
 	c.Search = Presentation{Apply: true, Order: 2}
 	c.ShowInResults = Presentation{Apply: true, Order: 1}
+	c.FactComment = true
 	next.Sheets[1].CountColumn = "genus"
 	next.GeneratedSearchColumns = &[]GeneratedSearchColumn{}
 	next.Sheets[0].Columns[1].LegacyFlags = []string{}

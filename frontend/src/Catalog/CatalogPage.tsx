@@ -6,6 +6,7 @@ import { api } from "../shared/api";
 import { cachedCatalogCountRequest, catalogPageNumber, recordTitle, rememberCatalogPageNumber } from "./catalogModel";
 import { MoleculePreview } from "../SearchApp/MoleculePreview";
 import { chemicalPagePath } from "../shared/substanceUrl";
+import { ChemicalPageLink } from "../features/editable-page/ChemicalPageLink";
 import { speciesPagePath } from "../TaxonPage/taxonPage";
 import type { Metadata } from "../SearchApp/entityPageDetails";
 import "./CatalogPage.css";
@@ -65,11 +66,11 @@ function SourceCard({ kind, columns, primaryColumn, item }: { kind: CatalogKind;
   return <article className="catalog-card">
     <div className={kind === "chemicals" ? "catalog-card__chemical" : undefined}>
       <div className="catalog-card__main">
-        <h2>{destination ? <Link to={destination}>{title}</Link> : title}</h2>
+        <h2>{destination ? kind === "chemicals" ? <ChemicalPageLink id={id} smiles={smiles}>{title}</ChemicalPageLink> : <Link to={destination}>{title}</Link> : title}</h2>
         {id && <span className="catalog-card__id">{id}</span>}
         {kind === "species" && <p className="catalog-card__note">Species source record</p>}
       </div>
-      {kind === "chemicals" && smiles && <Link className="catalog-card__structure" to={destination!} aria-label={`Open chemical page for ${title}`}><MoleculePreview smiles={smiles} /></Link>}
+      {kind === "chemicals" && smiles && <ChemicalPageLink className="catalog-card__structure" id={id} smiles={smiles} aria-label={`Open chemical page for ${title}`}><MoleculePreview smiles={smiles} /></ChemicalPageLink>}
     </div>
   </article>;
 }

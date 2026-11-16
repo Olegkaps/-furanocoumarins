@@ -45,7 +45,7 @@ func (s *Service) Search(c *fiber.Ctx, query string) (*domainsearch.SearchRespon
 	}
 
 	selectedColumns := VisibleColumns(meta.Metadata)
-	selectedColumns = appendEntityCountColumns(selectedColumns, meta.Metadata)
+	selectedColumns = appendRequiredColumns(selectedColumns, meta.Metadata)
 	if len(selectedColumns) == 0 {
 		return nil, fmt.Errorf("no visible columns found in table metadata")
 	}
@@ -71,16 +71,19 @@ func (s *Service) Search(c *fiber.Ctx, query string) (*domainsearch.SearchRespon
 	}, nil
 }
 
-func appendEntityCountColumns(selected []string, metadata []domainsearch.ColumnMeta) []string {
+func appendRequiredColumns(selected []string, metadata []domainsearch.ColumnMeta) []string {
 	present := make(map[string]bool, len(selected))
 	for _, column := range selected {
 		present[column] = true
 	}
 	for _, column := range metadata {
-		if column.EntityCountKey != "" && !present[column.Column] {
+		if (column.EntityCountKey != "" || column.FactComment) && !present[column.Column] {
 			selected = append(selected, column.Column)
 			present[column.Column] = true
 		}
+	}
+	if len(selected) > 0 && !present["uuid"] {
+		selected = append(selected, "uuid")
 	}
 	return selected
 }
