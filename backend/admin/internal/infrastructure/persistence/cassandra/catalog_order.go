@@ -40,7 +40,7 @@ func catalogNameExpression(kind, primary string, columns []CatalogColumn) (strin
 				if selected == nil {
 					selected = &columns[i]
 				}
-				if classification.Tag == "default" || classification.Tag == "original" {
+				if classification.Tag == "" || classification.Tag == "default" || classification.Tag == "original" {
 					selected = &columns[i]
 					break
 				}
@@ -62,7 +62,7 @@ func catalogNameExpression(kind, primary string, columns []CatalogColumn) (strin
 	if kind == "chemicals" {
 		for i := range columns {
 			column := &columns[i]
-			if column.Column != primary && (catalogChemicalNameColumn.MatchString(column.Column) || strings.Contains(strings.ToLower(column.Name), "trivial name")) {
+			if catalogChemicalName(*column, primary) && (catalogChemicalNameColumn.MatchString(column.Column) || strings.Contains(strings.ToLower(column.Name), "trivial name")) {
 				preferred = column
 				break
 			}

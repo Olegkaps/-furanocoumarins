@@ -26,6 +26,7 @@ import { InfoTip } from "../shared/ui/InfoTip";
 import { useSavedSearchWorkspace } from "./SavedSearchWorkspace";
 import { ChemicalPageLink } from "../features/editable-page/ChemicalPageLink";
 import { isCommentedFact } from "../shared/factTrust";
+import { chemicalListLabel } from "../shared/chemicalDisplay";
 import { taxonPath, type TaxonLink } from "../TaxonPage/taxonPage";
 import { QueryCompareBar, type CompareSeries } from "./QueryCompareBar";
 import { CitationPopover } from "../shared/ui/CitationPopover";
@@ -281,11 +282,6 @@ function countedEntityValues(
   grouping: Grouping,
 ): Set<string> {
   return entityValues(series, kind, "", grouping);
-}
-
-function chemicalListLabel(value: string | undefined, fallback: string): string {
-  if (!value) return fallback;
-  return value.split("=")[0]?.trim() || fallback;
 }
 
 function speciesListLabel(row: Map<string, string>, meta: DataMeta[], fallback: string): string {

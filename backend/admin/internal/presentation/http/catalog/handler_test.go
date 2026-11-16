@@ -1,8 +1,12 @@
 package catalog
 
 import (
+	"admin/internal/chemistry"
+	"admin/internal/infrastructure/persistence/cassandra"
+	"github.com/DATA-DOG/go-sqlmock"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/stretchr/testify/require"
@@ -74,4 +78,34 @@ func TestGetByIDRejectsNonEntityCatalogsAndUsesTheIDPath(t *testing.T) {
 	require.NoError(t, requestErr)
 	defer response.Body.Close()
 	require.Equal(t, fiber.StatusConflict, response.StatusCode)
+}
+
+func TestFilteredCatalogRoutesForwardQueryAndReportPreparation(t *testing.T) {
+	for _, suffix := range []string{"", "/count"} {
+		t.Run(suffix, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			store := cassandra.NewPostgresStore(db)
+			container, err := app.New(app.Options{EnvType: "TEST", CassandraStore: store})
+			require.NoError(t, err)
+			application := fiber.New()
+			handler := NewHandler(container)
+			application.Get("/catalog/:kind/count", handler.Count)
+			application.Get("/catalog/:kind", handler.List)
+
+			mock.ExpectQuery(`SELECT created_at,name,version`).WillReturnRows(sqlmock.NewRows([]string{"created", "name", "version", "meta", "data", "species", "ok", "active", "pin"}).AddRow(time.Now(), "Dataset", 1, "chemdb.meta", "chemdb.data", "chemdb.species", true, true, nil))
+			mock.ExpectQuery(`SELECT to_regclass`).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+			physical := cassandra.SourceTableName("chemdb.data", "structures")
+			mock.ExpectQuery(`SELECT physical_table,entity_kind,primary_column,columns_json`).WillReturnRows(sqlmock.NewRows([]string{"physical", "kind", "primary", "columns", "order"}).AddRow(physical, "chemicals", "id", `[{"name":"id","data_type":"text","primary_key":true}]`, ""))
+			mock.ExpectQuery(`SELECT table_data,table_meta`).WillReturnError(chemistry.ErrBusy)
+
+			response, err := application.Test(httptest.NewRequest(fiber.MethodGet, "/catalog/chemicals"+suffix+"?q=Psoralen", nil))
+			require.NoError(t, err)
+			defer response.Body.Close()
+			require.Equal(t, fiber.StatusServiceUnavailable, response.StatusCode)
+			require.Equal(t, "1", response.Header.Get("Retry-After"))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }

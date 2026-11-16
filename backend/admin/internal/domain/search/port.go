@@ -51,14 +51,32 @@ type MetadataResponse struct {
 	TableVersion           TableVersion                              `json:"-"`
 }
 
+// ChemicalAlternatives contains global observed siblings for an empty search.
+// Exact chemical text = and chemical-name CONTAINS predicates are eligible;
+// compact projections omit this hint.
+type ChemicalAlternatives struct {
+	PrimaryColumn string                      `json:"primary_column"`
+	PlanarColumn  string                      `json:"planar_column"`
+	Columns       []ColumnMeta                `json:"columns"`
+	Families      []ChemicalAlternativeFamily `json:"families"`
+}
+
+type ChemicalAlternativeFamily struct {
+	PlanarID       string           `json:"planar_id"`
+	Representative map[string]any   `json:"representative,omitempty"`
+	MatchedIDs     []string         `json:"matched_ids"`
+	Items          []map[string]any `json:"items"`
+}
+
 // SearchResponse is the result of /search.
 type SearchResponse struct {
-	TableVersion   TableVersion           `json:"-"`
-	Metadata       []ColumnMeta           `json:"metadata"`
-	Data           []map[string]any       `json:"data"`
-	TableTimestamp time.Time              `json:"timestamp"`
-	Truncated      *bool                  `json:"truncated,omitempty"`
-	EntityGroups   map[string]EntityGroup `json:"entity_groups,omitempty"`
+	ChemicalAlternatives *ChemicalAlternatives  `json:"chemical_alternatives,omitempty"`
+	TableVersion         TableVersion           `json:"-"`
+	Metadata             []ColumnMeta           `json:"metadata"`
+	Data                 []map[string]any       `json:"data"`
+	TableTimestamp       time.Time              `json:"timestamp"`
+	Truncated            *bool                  `json:"truncated,omitempty"`
+	EntityGroups         map[string]EntityGroup `json:"entity_groups,omitempty"`
 }
 
 // EntityGroup contains canonical, unjoined source rows for the count identities

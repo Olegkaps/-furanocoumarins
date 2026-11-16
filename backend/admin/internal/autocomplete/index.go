@@ -46,6 +46,7 @@ type Entry struct {
 }
 type Index struct {
 	index         bleve.Index
+	catalogs      map[string]*catalogIndex
 	entries       []Entry
 	columns       map[string]bool
 	searchColumns map[string]bool
@@ -109,7 +110,11 @@ func (i *Index) Close() error {
 	for _, idx := range i.structures {
 		idx.Close()
 	}
-	return i.index.Close()
+	var err error
+	for _, catalog := range i.catalogs {
+		err = errors.Join(err, catalog.index.Close())
+	}
+	return errors.Join(err, i.index.Close())
 }
 func (i *Index) ValidateColumns(columns []string) error {
 	for _, c := range columns {
@@ -123,23 +128,9 @@ func (i *Index) Search(ctx context.Context, text string, columns []string, limit
 	if err := i.ValidateColumns(columns); err != nil {
 		return nil, err
 	}
-	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
-	if len(words) == 0 {
+	parts := textQueryParts(text)
+	if len(parts) == 0 {
 		return []Suggestion{}, nil
-	}
-	var parts []query.Query
-	for _, word := range words {
-		prefix := bleve.NewPrefixQuery(word)
-		prefix.SetField("text")
-		prefix.SetBoost(3)
-		if len([]rune(word)) < 3 {
-			parts = append(parts, prefix)
-			continue
-		}
-		fuzzy := bleve.NewFuzzyQuery(word)
-		fuzzy.SetField("text")
-		fuzzy.SetFuzziness(1)
-		parts = append(parts, bleve.NewDisjunctionQuery(prefix, fuzzy))
 	}
 	if len(columns) > 0 {
 		var filters []query.Query
@@ -164,6 +155,36 @@ func (i *Index) Search(ctx context.Context, text string, columns []string, limit
 		out = append(out, i.entries[n].Suggestion)
 	}
 	return out, nil
+}
+
+func textQueryWords(text string) []string {
+	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+}
+
+func textQueryParts(text string, fields ...string) []query.Query {
+	field := "text"
+	if len(fields) > 0 {
+		field = fields[0]
+	}
+	words := textQueryWords(text)
+	if len(words) == 0 {
+		return nil
+	}
+	var parts []query.Query
+	for _, word := range words {
+		prefix := bleve.NewPrefixQuery(word)
+		prefix.SetField(field)
+		prefix.SetBoost(3)
+		if len([]rune(word)) < 3 {
+			parts = append(parts, prefix)
+			continue
+		}
+		fuzzy := bleve.NewFuzzyQuery(word)
+		fuzzy.SetField(field)
+		fuzzy.SetFuzziness(1)
+		parts = append(parts, bleve.NewDisjunctionQuery(prefix, fuzzy))
+	}
+	return parts
 }
 
 // Structure searches selected SMILES columns against cached native molecules.

@@ -46,11 +46,18 @@ export function rememberCatalogPageNumber(kind, direction, cursor, page, storage
 export function cachedCatalogCountRequest(requests, kind, load) {
   let request = requests.get(kind);
   if (!request) {
-    request = Promise.resolve().then(load).catch((error) => {
+    request = Promise.resolve().then(load).finally(() => {
       if (requests.get(kind) === request) requests.delete(kind);
-      throw error;
     });
     requests.set(kind, request);
   }
   return request;
+}
+
+export function normalizeCatalogQuery(query) {
+  return query.trim().toLowerCase();
+}
+
+export function catalogQueryKey(kind, query, pageSize) {
+  return JSON.stringify([kind, normalizeCatalogQuery(query), pageSize]);
 }

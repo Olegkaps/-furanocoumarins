@@ -1,0 +1,4 @@
+.chemical-alternatives { width: min(720px, 100%); margin: 16px 0; }
+.chemical-alternatives__family { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px 0; }
+.chemical-alternatives__family p { margin-top: 0; }
+.chemical-alternatives__family ul { padding-left: 20px; }

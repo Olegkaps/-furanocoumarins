@@ -407,6 +407,10 @@ func pgWhereResolved(raw string, resolve structureResolver, nameLists ...map[str
 	if err != nil {
 		return "", nil, err
 	}
+	return pgExpressionWhere(expr, resolve, nameLists...)
+}
+
+func pgExpressionWhere(expr *searchquery.Expression, resolve structureResolver, nameLists ...map[string]bool) (string, []any, error) {
 	args := []any{}
 	var resolveErr error
 	var render func(*searchquery.Expression) string

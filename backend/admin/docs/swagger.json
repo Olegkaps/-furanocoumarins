@@ -822,6 +822,10 @@
     "admin_internal_presentation_http_search.SearchResponse": {
       "type": "object",
       "properties": {
+        "chemical_alternatives": {
+          "description": "Optional for normal empty searches with exact chemical text = or chemical names CONTAINS conditions. Lists stored-family siblings observed anywhere in the active dataset, independent of other search filters; data remains empty. Omitted for compact columns projections and when no observed alternative exists.",
+          "$ref": "#/definitions/search.ChemicalAlternatives"
+        },
         "data": {
           "type": "array",
           "items": {
@@ -973,6 +977,56 @@
             "Angelica archangelica",
             "Angelica dahurica"
           ]
+        }
+      }
+    },
+    "search.ChemicalAlternativeFamily": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "Globally observed source records, excluding every matched chemical ID.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "matched_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "planar_id": {
+          "type": "string"
+        },
+        "representative": {
+          "description": "Stored source record whose primary key equals planar_id; omitted when absent.",
+          "type": "object",
+          "additionalProperties": {}
+        }
+      }
+    },
+    "search.ChemicalAlternatives": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/search.ColumnMeta"
+          }
+        },
+        "families": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/search.ChemicalAlternativeFamily"
+          }
+        },
+        "planar_column": {
+          "type": "string"
+        },
+        "primary_column": {
+          "type": "string"
         }
       }
     },

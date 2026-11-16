@@ -1,5 +1,6 @@
 .chemical-family { clear: both; margin-top: 24px; }
 .chemical-family > summary { cursor: pointer; font-size: 18px; font-weight: 600; }
+.chemical-family__toggle { margin-top: 16px; }
 .chemical-family__cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));

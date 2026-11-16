@@ -2,6 +2,7 @@ package settings
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,6 +26,9 @@ func TestCorsCredentialsRequireExplicitOrigin(t *testing.T) {
 			}
 			if config.AllowHeaders == "" {
 				t.Fatal("AllowHeaders must include the browser auth headers")
+			}
+			if !strings.Contains(config.ExposeHeaders, "Retry-After") {
+				t.Fatal("ExposeHeaders must let catalog clients read Retry-After during preparation")
 			}
 		})
 	}

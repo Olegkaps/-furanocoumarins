@@ -28,3 +28,17 @@
 .catalog-status.is-error p { margin-bottom: 0; }
 @media (max-width: 560px) { .catalog-card dl div { grid-template-columns: 1fr; gap: 3px; } }
 @media (max-width: 420px) { .catalog-card__chemical { align-items: flex-start; } .catalog-card__structure { flex-basis: 112px; } .catalog-card__structure .molecule-preview, .catalog-card__structure .molecule-preview svg { width: 112px; height: 80px; } }
+
+.catalog-filter { width: min(100%, 480px); margin: 0 0 18px; }
+.catalog-filter label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: var(--color-muted); font-size: .85rem; font-weight: 600; }
+.catalog-filter__control { display: flex; align-items: center; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); }
+.catalog-filter__control:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.catalog-filter input { width: 100%; min-width: 0; padding: 10px 12px; border: 0; border-radius: inherit; background: transparent; color: var(--color-text); font: inherit; outline: none; }
+.catalog-filter input::-webkit-search-cancel-button { appearance: none; }
+.catalog-filter button { display: flex; align-items: center; margin-right: 6px; padding: 6px; border: 0; border-radius: 4px; background: transparent; color: var(--color-muted); cursor: pointer; }
+.catalog-filter button:hover { background: var(--color-surface-alt); color: var(--color-text); }
+.catalog-card__matches { margin-top: 14px; border-top: 1px solid var(--color-border); padding-top: 10px; }
+.catalog-card__matches h3 { margin: 0 0 6px; font-size: .85rem; }
+.catalog-card__matches ul { margin: 0; padding-left: 18px; }
+.catalog-card__matches li { margin: 6px 0; overflow-wrap: anywhere; }
+.catalog-card__matches small { display: block; color: var(--color-muted); }

@@ -57,3 +57,17 @@ func TestCatalogChemicalNamesPreserveCustomColumnAndLabelSelection(t *testing.T)
 		require.NotContains(t, expression, `"title"`)
 	}
 }
+
+func TestCatalogSpeciesNamePrefersOriginalUntaggedClassification(t *testing.T) {
+	columns := []CatalogColumn{
+		{Column: "accepted_genus", Classification: &metadata.Classification{Level: 1, Tag: "accepted"}},
+		{Column: "accepted_species", Classification: &metadata.Classification{Level: 0, Tag: "accepted"}},
+		{Column: "original_genus", Classification: &metadata.Classification{Level: 1}},
+		{Column: "original_species", Classification: &metadata.Classification{Level: 0}},
+	}
+	expression, err := catalogNameExpression("species", "id", columns)
+	require.NoError(t, err)
+	require.Contains(t, expression, `"original_genus"`)
+	require.Contains(t, expression, `"original_species"`)
+	require.NotContains(t, expression, `"accepted_`)
+}

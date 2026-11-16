@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"admin/internal/chemistry"
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -30,9 +32,13 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if after != "" && before != "" {
 		return response.Resp400(c, fmt.Errorf("cursor and before cannot be used together"))
 	}
-	result, err := h.Container.Cassandra.GetCatalogPage(c.UserContext(), kind, after, before, pageSize)
+	result, err := h.Container.Cassandra.GetCatalogPage(c.UserContext(), kind, after, before, pageSize, c.Query("q"))
 	if errors.Is(err, cassandra.ErrCatalogUnavailable) {
 		return c.Status(fiber.StatusConflict).JSON(response.ErrorResponse{Error: err.Error()})
+	}
+	if errors.Is(err, chemistry.ErrBusy) || errors.Is(err, context.DeadlineExceeded) {
+		c.Set("Retry-After", "1")
+		return c.Status(fiber.StatusServiceUnavailable).JSON(response.ErrorResponse{Error: err.Error()})
 	}
 	if err != nil {
 		return response.RespErr(c, err)
@@ -51,9 +57,13 @@ func (h *Handler) Count(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Resp400(c, err)
 	}
-	result, err := h.Container.Cassandra.GetCatalogCount(c.UserContext(), kind, pageSize)
+	result, err := h.Container.Cassandra.GetCatalogCount(c.UserContext(), kind, pageSize, c.Query("q"))
 	if errors.Is(err, cassandra.ErrCatalogUnavailable) {
 		return c.Status(fiber.StatusConflict).JSON(response.ErrorResponse{Error: err.Error()})
+	}
+	if errors.Is(err, chemistry.ErrBusy) || errors.Is(err, context.DeadlineExceeded) {
+		c.Set("Retry-After", "1")
+		return c.Status(fiber.StatusServiceUnavailable).JSON(response.ErrorResponse{Error: err.Error()})
 	}
 	if err != nil {
 		return response.RespErr(c, err)

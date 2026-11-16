@@ -272,3 +272,22 @@ test("page and About invalidation remove only their exact public resource", asyn
     await cache.clearApiCache();
   }
 });
+
+test("empty searches fetch optional chemical alternatives without persisting stale empty results", async () => {
+  const originalGet = api.get;
+  const originalPost = api.post;
+  let calls = 0;
+  const response = { metadata: [], data: [], chemical_alternatives: { families: [{ planar_id: "fuco0179" }] } };
+  try {
+    await cache.clearApiCache();
+    api.get = async () => ({ status: 200, data: { timestamp: "dataset", metadata_version: 1, metadata: [] } });
+    api.post = async () => { calls += 1; return { status: 200, data: response }; };
+    assert.deepEqual((await cache.cachedSearch("CAS = '2430018-74-7'")).data, response);
+    assert.deepEqual((await cache.cachedSearch("CAS = '2430018-74-7'")).data, response);
+    assert.equal(calls, 2);
+  } finally {
+    api.get = originalGet;
+    api.post = originalPost;
+    await cache.clearApiCache();
+  }
+});

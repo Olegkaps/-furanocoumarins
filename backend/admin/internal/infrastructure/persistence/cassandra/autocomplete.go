@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
+	"strings"
 	"time"
 
 	"admin/internal/autocomplete"
@@ -44,7 +46,7 @@ func (s *Store) StructureAutocomplete(ctx context.Context, value string, columns
 func (s *Store) withAutocomplete(ctx context.Context, columns []string, search func(context.Context, *autocomplete.Index) ([]autocomplete.Suggestion, error)) ([]autocomplete.Suggestion, error) {
 	return s.withAutocompleteDataset(ctx, columns, "", search)
 }
-func (s *Store) withAutocompleteDataset(ctx context.Context, columns []string, expectedData string, search func(context.Context, *autocomplete.Index) ([]autocomplete.Suggestion, error)) ([]autocomplete.Suggestion, error) {
+func (s *Store) withAutocompleteDataset(ctx context.Context, columns []string, expectedData string, search func(context.Context, *autocomplete.Index) ([]autocomplete.Suggestion, error), expectedMetadata ...*int64) ([]autocomplete.Suggestion, error) {
 	if s.db == nil {
 		return nil, ErrNotConfigured
 	}
@@ -56,6 +58,16 @@ func (s *Store) withAutocompleteDataset(ctx context.Context, columns []string, e
 	}
 	if expectedData != "" && data != expectedData {
 		return nil, chemistry.ErrBusy
+	}
+	if len(expectedMetadata) > 0 {
+		pin := int64(0)
+		if expectedMetadata[0] != nil {
+			pin = *expectedMetadata[0]
+		}
+		parts := strings.Split(key, ":")
+		if len(parts) < 2 || parts[len(parts)-2] != strconv.FormatInt(pin, 10) {
+			return nil, chemistry.ErrBusy
+		}
 	}
 	s.autocompleteMu.RLock()
 	if s.autocompleteIndex == nil || s.autocompleteKey != key {
@@ -232,6 +244,9 @@ func (s *Store) prepareAutocomplete(ctx context.Context, stamp *time.Time) error
 		index, err = autocomplete.New(ctx, entries, columns)
 		if err != nil {
 			return err
+		}
+		if err = s.buildCatalogAutocomplete(ctx, index, data); err != nil {
+			return errors.Join(err, index.Close())
 		}
 	}
 	_, _, current, err := s.autocompleteTarget(ctx, stamp)

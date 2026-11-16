@@ -420,7 +420,7 @@ function isNonEmptyArticle(data: unknown): boolean {
 export async function cachedSearch(query: string): Promise<AxiosResponse> {
   const metadata = await cachedGet("/metadata");
   const generation = cacheGeneration;
-  const cacheKey = `metadata-revision-v2:${metadataRevision(metadata.data)}:${query}`;
+  const cacheKey = `metadata-revision-v4:${metadataRevision(metadata.data)}:${query}`;
   const id = entryId("s", cacheKey);
   const hit = await readEntry(id, cacheKey);
   if (hit != null) {

@@ -133,24 +133,48 @@ func (s *Store) ChemicalStereoisomers(ctx context.Context, id string) (*Stereois
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	table, document, catalog, err := chemicalFamilySnapshot(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	family, err := chemicalStereoisomersTx(ctx, tx, table, document, catalog, id)
+	if err != nil {
+		return nil, err
+	}
+	return family, tx.Commit()
+}
+
+func chemicalFamilySnapshot(ctx context.Context, tx *sql.Tx) (*Table, metadata.Document, *sourceCatalog, error) {
 	var table Table
 	var raw []byte
-	err = tx.QueryRowContext(ctx, `SELECT t.created_at,t.table_data,t.table_species,m.document FROM chemdb.tables t JOIN chemdb.metadata_versions m ON m.version=t.metadata_version WHERE t.is_active AND t.is_ok`).Scan(&table.Timestamp, &table.TableData, &table.TableSpecies, &raw)
-	if err != nil {
-		return nil, err
-	}
+	err := tx.QueryRowContext(ctx, `
+		SELECT t.created_at, t.version, t.table_data, t.table_species,
+		       t.metadata_version, m.document
+		FROM chemdb.tables t
+		LEFT JOIN chemdb.metadata_versions m ON m.version = t.metadata_version
+		WHERE t.is_active AND t.is_ok
+	`).Scan(&table.Timestamp, &table.Version, &table.TableData, &table.TableSpecies, &table.MetadataVersion, &raw)
+
 	var document metadata.Document
-	if err = json.Unmarshal(raw, &document); err != nil {
-		return nil, err
+	if err != nil {
+		return nil, document, nil, err
 	}
+	if table.MetadataVersion == nil {
+		return nil, document, nil, ErrCatalogUnavailable
+	}
+
+	if err = json.Unmarshal(raw, &document); err != nil {
+		return nil, document, nil, err
+	}
+
 	catalog, err := sourceCatalogQuery(ctx, tx, &table, "chemicals")
 	if err != nil {
-		return nil, err
+		return nil, document, nil, err
 	}
-	definitions := presentationColumns(document, "structures")
-	for i := range catalog.columns {
-		applyColumnPresentation(&catalog.columns[i], definitions)
-	}
+	return &table, document, catalog, nil
+}
+
+func chemicalStereoisomersTx(ctx context.Context, tx *sql.Tx, table *Table, document metadata.Document, catalog *sourceCatalog, id string) (*StereoisomerFamily, error) {
 	physical, err := pgTable(catalog.physical)
 	if err != nil {
 		return nil, err
@@ -206,7 +230,7 @@ func (s *Store) ChemicalStereoisomers(ctx context.Context, id string) (*Stereois
 		ids = append(ids, memberID)
 	}
 	if len(ids) == 0 {
-		return family, tx.Commit()
+		return family, nil
 	}
 	counts, err := chemicalObservationCounts(ctx, tx, table.TableData, catalog.primary, document, ids, family)
 	if err != nil {
@@ -217,7 +241,7 @@ func (s *Store) ChemicalStereoisomers(ctx context.Context, id string) (*Stereois
 		family.Items[i].SpeciesCount = counts[family.Items[i].ID][0]
 		family.Items[i].PublicationCount = counts[family.Items[i].ID][1]
 	}
-	return family, tx.Commit()
+	return family, nil
 }
 
 func chemicalObservationCounts(ctx context.Context, tx *sql.Tx, dataTable, chemicalID string, document metadata.Document, ids []string, family *StereoisomerFamily) (map[string][2]int64, error) {

@@ -194,3 +194,35 @@ func TestProjectionDefaultLimitAndMaximumColumns(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, res.Body.Close())
 }
+
+func TestEmptySearchGETAndPOSTKeepObservationsEmptyWithoutSourceCatalog(t *testing.T) {
+	source := projectionFixture()
+	source.Data = []map[string]any{}
+	server := fiber.New()
+	handler := NewHandler(&app.Container{Search: appsearch.NewService(projectionReader{source}, nil)})
+	server.Get("/search", handler.SearchMainApp)
+	server.Post("/search", handler.SearchMainAppPost)
+	for _, method := range []string{"GET", "POST"} {
+		for _, projection := range []string{"", "&columns=names"} {
+			request := httptest.NewRequest(method, "/search?q="+url.QueryEscape("names = 'missing'")+projection, strings.NewReader(`{"q":"names = 'missing'"}`))
+			request.Header.Set("Content-Type", "application/json")
+			res, err := server.Test(request)
+			require.NoError(t, err)
+			require.Equal(t, 200, res.StatusCode)
+			var body map[string]json.RawMessage
+			require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
+			require.NoError(t, res.Body.Close())
+			require.JSONEq(t, `[]`, string(body["data"]))
+			require.NotContains(t, body, "chemical_alternatives")
+		}
+	}
+}
+
+func TestSearchProjectionOmitsChemicalAlternatives(t *testing.T) {
+	source := projectionFixture()
+	source.ChemicalAlternatives = &domainsearch.ChemicalAlternatives{PrimaryColumn: "pubchemcid"}
+	projected, err := projectSearch(source, []string{"names"}, 21)
+	require.NoError(t, err)
+	require.Nil(t, projected.ChemicalAlternatives)
+	require.NotNil(t, source.ChemicalAlternatives)
+}

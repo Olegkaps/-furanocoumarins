@@ -1,11 +1,12 @@
 import DataMeta from "./DataMeta";
 import { detailSetValues, entityDetailRow, rememberDetailSet } from "./entityDetailValues";
 import type { RuntimeMetadataColumn } from "../shared/runtimeMetadata";
+import type { ChemicalAlternatives } from "./ChemicalAlternatives";
 import { metadataViewApplies, orderMetadataColumns } from "../shared/metadataViews";
 
 export type Metadata = RuntimeMetadataColumn;
 export type MetadataResponse = { metadata: Metadata[]; timestamp: string; metadata_version?: number };
-export type SearchResponse = { metadata: Metadata[]; data: Array<Record<string, unknown>>; timestamp: string };
+export type SearchResponse = { metadata: Metadata[]; data: Array<Record<string, unknown>>; timestamp: string; chemical_alternatives?: ChemicalAlternatives };
 const entityPageFieldLimit = 7;
 const entityViews = { chemical: "show_on_chemical_page", species: "show_on_species_page" } as const;
 

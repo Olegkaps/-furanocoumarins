@@ -3,6 +3,7 @@ import { ChevronRight } from "@gravity-ui/icons";
 import { compactStructureQuery } from "./StructureOptions";
 import { QueryInput } from "./QueryInput";
 import { useWorkspaceSearchParams, WorkspaceLink, type SearchWorkspacePath } from "./SavedSearchWorkspace";
+import { ChemicalAlternativesPanel, type ChemicalAlternatives } from "./ChemicalAlternatives";
 
 /** Search form that only updates the URL; data loading is owned by useCompareSeries. */
 export function SearchLine({
@@ -57,7 +58,8 @@ export function SearchLine({
   );
 }
 
-export function EmptyResponse() {
+export function EmptyResponse({ chemicalAlternatives }: { chemicalAlternatives?: ChemicalAlternatives }) {
+  if (chemicalAlternatives?.families.length) return <ChemicalAlternativesPanel alternatives={chemicalAlternatives} />;
   return <p className="empty-state">No data for given request</p>;
 }
 

@@ -86,6 +86,8 @@ test("catalog count requests are shared across Strict Mode effect restarts", asy
   assert.strictEqual(second, first);
   assert.deepEqual(await first, { total: 1 });
   assert.equal(calls, 1);
+  assert.equal(requests.size, 0);
+  assert.deepEqual(await model.cachedCatalogCountRequest(requests, "chemicals", load), { total: 2 });
 });
 
 test("catalog page exposes only chemical and species source collections", () => {
@@ -127,7 +129,25 @@ test("full-value controls are outside metadata anchors", () => {
 test("catalog totals use a separate request that is independent of cursor navigation", async () => {
   const source = await readFile(fileURLToPath(new URL("../src/Catalog/CatalogPage.tsx", import.meta.url)), "utf8");
   assert.match(source, /\/catalog\/\$\{kind\}\/count/);
-  assert.match(source, /\}, \[kind\]\);/);
+  assert.match(source, /\}, \[kind, q, queryKey\]\);/);
   assert.match(source, /page_count/);
   assert.match(source, /Page \$\{currentPage\}/);
+});
+
+test("query namespaces isolate cursor ordinals and counts by kind, filter and page size", async () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+  const key = model.catalogQueryKey("chemicals", "  Xantho  ", 24);
+  assert.equal(key, model.catalogQueryKey("chemicals", "xantho", 24));
+  model.rememberCatalogPageNumber(key, "cursor", "same-cursor", 3, storage);
+  assert.equal(model.catalogPageNumber(key, "same-cursor", "", storage), 3);
+  for (const other of [model.catalogQueryKey("species", "xantho", 24), model.catalogQueryKey("chemicals", "", 24), model.catalogQueryKey("chemicals", "xantho", 48)]) {
+    assert.equal(model.catalogPageNumber(other, "same-cursor", "", storage), null);
+  }
+  const requests = new Map();
+  const load = async () => ({ total: 3 });
+  const filtered = model.cachedCatalogCountRequest(requests, key, load);
+  assert.strictEqual(filtered, model.cachedCatalogCountRequest(requests, model.catalogQueryKey("chemicals", "XANTHO", 24), load));
+  assert.notStrictEqual(filtered, model.cachedCatalogCountRequest(requests, model.catalogQueryKey("species", "xantho", 24), load));
+  await Promise.all(requests.values());
 });

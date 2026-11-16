@@ -18,13 +18,14 @@ var ErrCatalogUnavailable = errors.New("source catalog is unavailable for the ac
 type CatalogColumn = domainsearch.ColumnMeta
 
 type CatalogPage struct {
-	Kind           string           `json:"kind"`
-	PageSize       int              `json:"page_size"`
-	PrimaryColumn  string           `json:"primary_column"`
-	PreviousCursor string           `json:"previous_cursor,omitempty"`
-	NextCursor     string           `json:"next_cursor,omitempty"`
-	Columns        []CatalogColumn  `json:"columns"`
-	Items          []map[string]any `json:"items"`
+	Matches        map[string][]CatalogMatch `json:"matches,omitempty"`
+	Kind           string                    `json:"kind"`
+	PageSize       int                       `json:"page_size"`
+	PrimaryColumn  string                    `json:"primary_column"`
+	PreviousCursor string                    `json:"previous_cursor,omitempty"`
+	NextCursor     string                    `json:"next_cursor,omitempty"`
+	Columns        []CatalogColumn           `json:"columns"`
+	Items          []map[string]any          `json:"items"`
 }
 
 // CatalogCount is deliberately separate from CatalogPage: cursor-page reads
@@ -52,7 +53,7 @@ type sourceCatalog struct {
 	nameOrder bool
 }
 
-func (s *Store) GetCatalogPage(ctx context.Context, kind, after, before string, pageSize int) (*CatalogPage, error) {
+func (s *Store) GetCatalogPage(ctx context.Context, kind, after, before string, pageSize int, query ...string) (*CatalogPage, error) {
 	var err error
 	after, err = decodeCatalogCursor(after)
 	if err != nil {
@@ -75,12 +76,15 @@ func (s *Store) GetCatalogPage(ctx context.Context, kind, after, before string, 
 	if err != nil {
 		return nil, err
 	}
+	if text := catalogFilter(query); text != "" {
+		return s.filteredCatalogPage(ctx, table, kind, text, after, before, pageSize)
+	}
 	return s.pgSourceCatalog(ctx, table, kind, after, before, pageSize)
 }
 
 // GetCatalogCount returns catalog-wide navigation metadata. Callers should
 // request it independently from cursor pages because COUNT(*) is not a seek.
-func (s *Store) GetCatalogCount(ctx context.Context, kind string, pageSize int) (*CatalogCount, error) {
+func (s *Store) GetCatalogCount(ctx context.Context, kind string, pageSize int, query ...string) (*CatalogCount, error) {
 	if s == nil || s.db == nil {
 		return nil, ErrCatalogUnavailable
 	}
@@ -93,6 +97,9 @@ func (s *Store) GetCatalogCount(ctx context.Context, kind string, pageSize int) 
 	table, err := s.pgGetActiveTable(nil)
 	if err != nil {
 		return nil, err
+	}
+	if text := catalogFilter(query); text != "" {
+		return s.filteredCatalogCount(ctx, table, kind, text, pageSize)
 	}
 	catalog, err := s.sourceCatalog(ctx, table, kind)
 	if err != nil {

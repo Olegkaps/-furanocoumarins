@@ -54,8 +54,8 @@ func TestChemicalStereoisomersPinnedMetadataCountsOriginalIDsAndUnjoinedFamily(t
 		{"o6", "c3", "", "", []string{}},
 	}))
 	require.NoError(t, store.pgCreateAndBatchInsert(table.TableSpecies, []string{"species_id TEXT", "species_name TEXT"}, []string{"species_id"}, [][]any{{"s1", "Angelica"}}))
-	require.NoError(t, store.pgCreateAndBatchInsert(physical, []string{"chemical_id TEXT", "family_id TEXT", "name TEXT"}, []string{"chemical_id"}, [][]any{{"c0", "c0", "canonical"}, {"c1", "c0", "isomer"}, {"c2", "c0", "unjoined"}, {"c3", "c3", "other"}}))
-	columns, err := json.Marshal([]metadata.Column{{Name: "chemical_id", DataType: "text", PrimaryKey: true, Label: "ID"}, {Name: "family_id", DataType: "text", Label: "Family"}, {Name: "name", DataType: "text", Label: "Name"}})
+	require.NoError(t, store.pgCreateAndBatchInsert(physical, []string{"chemical_id TEXT", "family_id TEXT", "name TEXT", "cas_no TEXT"}, []string{"chemical_id"}, [][]any{{"c0", "c0", "canonical", ""}, {"c1", "c0", "isomer", ""}, {"c2", "c0", "unjoined", "2430018-74-7"}, {"c3", "c3", "other", ""}}))
+	columns, err := json.Marshal([]metadata.Column{{Name: "chemical_id", DataType: "text", PrimaryKey: true, Label: "ID"}, {Name: "family_id", DataType: "text", Label: "Family"}, {Name: "name", DataType: "text", Label: "Name"}, {Name: "cas_no", DataType: "text", Label: "CAS"}})
 	require.NoError(t, err)
 	speciesColumns, err := json.Marshal([]metadata.Column{{Name: "species_id", DataType: "text", PrimaryKey: true, Label: "ID"}, {Name: "species_name", DataType: "text", Label: "Species"}})
 	require.NoError(t, err)
@@ -66,7 +66,11 @@ func TestChemicalStereoisomersPinnedMetadataCountsOriginalIDsAndUnjoinedFamily(t
 	for _, name := range []string{table.TableData, physical, table.TableSpecies} {
 		var indexes int
 		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM pg_indexes WHERE schemaname='chemdb' AND tablename=$1 AND indexname LIKE 'source_exact_%'`, strings.TrimPrefix(name, "chemdb.")).Scan(&indexes))
-		require.Equal(t, 1, indexes, name)
+		expected := 1
+		if name == physical {
+			expected++ // Configured family and exact CAS lookup.
+		}
+		require.Equal(t, expected, indexes, name)
 	}
 	require.NoError(t, store.pgSetTableOk(table))
 	require.NoError(t, store.pgActivateTable(stamp))
@@ -77,7 +81,7 @@ func TestChemicalStereoisomersPinnedMetadataCountsOriginalIDsAndUnjoinedFamily(t
 	require.Equal(t, "species_name", family.SpeciesCountColumn)
 	require.Equal(t, []string{"refs"}, family.PublicationColumns)
 	require.Len(t, family.Items, 3)
-	require.Equal(t, Stereoisomer{ID: "c0", Item: map[string]any{"chemical_id": "c0", "family_id": "c0", "name": "canonical"}, SpeciesCount: 2, PublicationCount: 2, HasObservations: true}, family.Items[0])
+	require.Equal(t, Stereoisomer{ID: "c0", Item: map[string]any{"chemical_id": "c0", "family_id": "c0", "name": "canonical", "cas_no": ""}, SpeciesCount: 2, PublicationCount: 2, HasObservations: true}, family.Items[0])
 	require.EqualValues(t, 1, family.Items[1].SpeciesCount)
 	require.EqualValues(t, 2, family.Items[1].PublicationCount)
 	require.Zero(t, family.Items[2].SpeciesCount)
@@ -92,6 +96,31 @@ func TestChemicalStereoisomersPinnedMetadataCountsOriginalIDsAndUnjoinedFamily(t
 	require.NoError(t, err)
 	require.Equal(t, "c0", groups["chemical"].Items[0]["chemical_id"])
 	require.Equal(t, "canonical", groups["chemical"].Items[0]["name"])
+
+	// Exact source conditions find unjoined members; unrelated filters do not
+	// narrow the global observation-presence check.
+	for _, query := range []string{"cas_no='2430018-74-7'", "chemical_id='c2'", "chemical_id='c2' AND species_name='absent'", "chemical_id='c2' OR species_name='absent'"} {
+		hint, err := store.SearchChemicalAlternatives(context.Background(), tableVersion(table), query)
+		require.NoError(t, err)
+		require.NotNil(t, hint, query)
+		require.Equal(t, "chemical_id", hint.PrimaryColumn)
+		require.Equal(t, "family_id", hint.PlanarColumn)
+		require.Equal(t, []string{"c2"}, hint.Families[0].MatchedIDs)
+		require.Equal(t, "c0", hint.Families[0].Representative["chemical_id"])
+		require.Len(t, hint.Families[0].Items, 2)
+	}
+	for _, query := range []string{"chemical_id='missing'", "chemical_id='c3'", "species_name='absent'", "chemical_id!='c0'", "chemical_id='c0' OR chemical_id='c1'"} {
+		hint, err := store.SearchChemicalAlternatives(context.Background(), tableVersion(table), query)
+		require.NoError(t, err)
+		require.Nil(t, hint, query)
+	}
+	hint, err := store.SearchChemicalAlternatives(context.Background(), tableVersion(table), "chemical_id='c1' AND species_name='absent'")
+	require.NoError(t, err)
+	require.Equal(t, "c0", hint.Families[0].Items[0]["chemical_id"], "observed matched records can still offer another variant")
+	stale := tableVersion(table)
+	stale.MetadataVersion++
+	_, err = store.SearchChemicalAlternatives(context.Background(), stale, "chemical_id='c2'")
+	require.ErrorContains(t, err, "active dataset changed")
 	_, err = db.Exec(`ALTER TABLE ` + mustPGTable(t, table.TableData) + ` DROP COLUMN chemical_id`)
 	require.NoError(t, err)
 	withoutJoinedID, err := store.ChemicalStereoisomers(context.Background(), "c1")
@@ -101,4 +130,10 @@ func TestChemicalStereoisomersPinnedMetadataCountsOriginalIDsAndUnjoinedFamily(t
 		require.Zero(t, item.SpeciesCount)
 		require.Zero(t, item.PublicationCount)
 	}
+	_, err = db.Exec(`DROP TABLE ` + mustPGTable(t, catalog))
+	require.NoError(t, err)
+	hint, err = store.SearchChemicalAlternatives(context.Background(), tableVersion(table), "chemical_id='c2'")
+	require.NoError(t, err)
+	require.Nil(t, hint, "legacy datasets without source catalogs keep ordinary empty results")
+
 }

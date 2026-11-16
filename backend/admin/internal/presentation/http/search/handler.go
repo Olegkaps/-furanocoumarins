@@ -86,7 +86,15 @@ func (h *Handler) searchMainApp(c *fiber.Ctx, query string) error {
 			return response.RespErr(c, err)
 		}
 	} else {
+		copy := *result
+		result = &copy
 		result.EntityGroups, err = h.Container.Cassandra.SearchEntityGroups(c.UserContext(), result.TableVersion, result.Data)
+		if err != nil {
+			return response.RespErr(c, err)
+		}
+	}
+	if columns == nil && len(result.Data) == 0 {
+		result.ChemicalAlternatives, err = h.Container.Cassandra.SearchChemicalAlternatives(c.UserContext(), result.TableVersion, query)
 		if err != nil {
 			return response.RespErr(c, err)
 		}

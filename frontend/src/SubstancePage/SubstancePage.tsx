@@ -24,14 +24,26 @@ type ChemicalFamily = {
   items: Array<{ id: string; item: Record<string, unknown>; species_count: number; publication_count: number; has_observations: boolean }>;
 };
 
-export function ChemicalFamilyPanel({ family }: { family: ChemicalFamily }) {
+export function ChemicalFamilyPanel({ family, chemicalId }: { family: ChemicalFamily; chemicalId?: string }) {
+  const identity = JSON.stringify([chemicalId, family.timestamp, family.primary_column, family.count_column, family.group_value]);
+  return <ChemicalFamilyCards key={identity} family={family} />;
+}
+
+function ChemicalFamilyCards({ family }: { family: ChemicalFamily }) {
+  const [showUnobserved, setShowUnobserved] = useState(false);
   const nameColumn = family.columns.find(column => column.list_name) ?? family.columns.find(column => column.column === "names" || column.column === "trivial_names");
   const smilesColumn = family.columns.find(column => !column.hidden && column.smiles);
   const foundMembers = family.items.filter(member => member.has_observations);
+  const unobservedCount = family.items.length - foundMembers.length;
+  const visibleMembers = showUnobserved ? family.items : foundMembers;
+
   return <details className="chemical-family">
     <summary title="Records with observations / stored family records">Stereoisomers · Found {foundMembers.length} of {family.items.length}</summary>
+    {unobservedCount > 0 && <button className="chemical-family__toggle" type="button" aria-pressed={showUnobserved} onClick={() => setShowUnobserved(value => !value)}>
+      {showUnobserved ? "Hide unobserved variants" : `Show unobserved variants (${unobservedCount})`}
+    </button>}
     <ul className="chemical-family__cards">
-      {foundMembers.map(member => {
+      {visibleMembers.map(member => {
         const fullNames = nameColumn ? String(member.item[nameColumn.column] ?? "").trim() : "";
         const name = fullNames.split("=")[0].trim();
         const smiles = smilesColumn ? String(member.item[smilesColumn.column] ?? "").trim() : "";
@@ -192,7 +204,7 @@ export default function SubstancePage() {
           charCount={state.charCount}
           overLimit={state.overLimit}
         />
-        {id && (familyLoading ? <p role="status">Loading source stereoisomers…</p> : familyError ? <p role="status">Source stereoisomers are unavailable.</p> : family && <ChemicalFamilyPanel family={family} />)}
+        {id && (familyLoading ? <p role="status">Loading source stereoisomers…</p> : familyError ? <p role="status">Source stereoisomers are unavailable.</p> : family && <ChemicalFamilyPanel family={family} chemicalId={id} />)}
       </ChemicalPageView>
     </>
   );

@@ -91,6 +91,13 @@ func (i *postgresImporter) CreateSourceCountIndexes(table *Table) error {
 			return err
 		}
 		if kind == "chemicals" {
+			for _, column := range catalog.columns {
+				if column.Column == "cas_no" && column.DataType == "text" {
+					if err := i.createExactIndex(catalog.physical, column.Column); err != nil {
+						return err
+					}
+				}
+			}
 			if err := i.createExactIndex(table.TableData, catalog.primary); err != nil {
 				return err
 			}
