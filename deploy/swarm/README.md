@@ -80,7 +80,9 @@ nano env/.env
 nano deploy/swarm/configs/nginx.conf
 
 # Obtain TLS certificates for the API and Grafana hosts in nginx.conf.
-sudo certbot certonly --standalone -d api.furan.example.com -d grafana.furan.example.com
+sudo certbot certonly --standalone --cert-name api.furan.example.com -d api.furan.example.com
+sudo certbot certonly --standalone --cert-name grafana.furan.example.com -d grafana.furan.example.com
+sudo install -d -m 0755 /var/www/certbot
 
 ./deploy/swarm/scripts/init-secrets.sh
 ./deploy/swarm/scripts/deploy.sh
@@ -97,7 +99,9 @@ uses the API and Grafana hosts instead; replace both example certificate names
 with those nginx hosts. In `env/.env`, configure the production S3 and domain
 mail values and set `MAIL_SECRET` (or add `AUTH_SMTP_PASSWORD`). The
 initializer is idempotent: it reports existing secrets instead of replacing
-them. Rotation is always explicit.
+them. Rotation is always explicit. After deployment, complete the
+[webroot renewal setup](#certificate-renewal); standalone issuance above is only
+for bootstrapping before nginx owns port 80.
 
 The deployment fails before contacting Swarm when the config is missing, an
 image lacks a pinned digest or explicit non-latest version tag, a callback secret does not match the configured
@@ -268,18 +272,112 @@ Services expose only nginx (ports 80/443) on the host. Grafana is available via 
 
 ## Certificate renewal
 
-Certbot runs on the host. After renewal, reload nginx in the stack:
+This procedure upgrades renewal for an existing deployment with working TLS.
+The nginx configuration also requires `/etc/letsencrypt/options-ssl-nginx.conf`
+and `/etc/letsencrypt/ssl-dhparams.pem` from the existing Certbot nginx setup;
+standalone certificate issuance alone does not create those files. Preserve them
+when switching authenticators. On a new host, provision these TLS configuration
+files before starting nginx; the standalone bootstrap commands above are not a
+complete fresh-host TLS installation.
+
+Certbot runs on the same single VM as the nginx Swarm tasks. The host writes
+HTTP-01 tokens under `/var/www/certbot`; nginx mounts this directory read-only
+and serves `/.well-known/acme-challenge/` on port 80 for both configured hosts.
+Other HTTP requests retain their HTTPS redirect. Port 80 stays published during
+renewal. The certificate directory remains mounted read-only as before.
+This local-bind setup does not support moving nginx to another Swarm node.
+
+Run the following once from the repository root on that VM. Existing nginx
+services need the updated stack and nginx configuration before changing Certbot.
+The initial certificate must already exist so nginx can start, even if expired.
+
+```bash
+sudo install -d -m 0755 /var/www/certbot
+./deploy/swarm/scripts/deploy.sh
+
+sudo install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+sudo install -m 0755 deploy/swarm/scripts/reload-nginx-certificates.sh \
+  /etc/letsencrypt/renewal-hooks/deploy/furanocoumarins-nginx
+```
+
+The deploy hook finds local running `furanocoumarins_nginx` tasks by their Swarm
+service label, checks each with `nginx -t`, and reloads it with `nginx -s reload`.
+It fails visibly if no local task exists or the configuration check fails.
+For a custom `STACK_NAME`, install a root-owned executable wrapper at the same
+hook path that calls the script with `<STACK_NAME>_nginx` as its sole argument.
+A deploy hook runs only after a successful renewal, so normal timer checks do
+not restart nginx or update the Swarm service.
+
+Before requesting a certificate, place a temporary token in
+`/var/www/certbot/.well-known/acme-challenge/` and verify from outside the VM
+that `http://<each-nginx-host>/.well-known/acme-challenge/<token>` returns its
+contents directly with HTTP 200. Remove only that token afterwards. This checks
+DNS, port 80 and the mounted webroot without consuming an issuance attempt.
+
+Use Certbot 2.3 or newer (`certbot --version`). Inspect `sudo certbot certificates`
+for the actual certificate names, then reconfigure each lineage, for example:
+
+```bash
+sudo certbot reconfigure --cert-name 176.108.251.108.nip.io \
+  --authenticator webroot --webroot-path /var/www/certbot --installer null
+sudo certbot reconfigure --cert-name 176.108.251.108.sslip.io \
+  --authenticator webroot --webroot-path /var/www/certbot --installer null
+```
+
+Replace the names if your lineages differ. Reconfigure performs a staging
+renewal before persisting the options; `--installer null` also replaces the old
+host-nginx installer, which must not manage this Docker nginx. Confirm each
+`/etc/letsencrypt/renewal/<cert-name>.conf` now has `authenticator = webroot`,
+`installer = null`, and webroot paths pointing to `/var/www/certbot` for all
+names in that certificate. Do not leave an old domain-specific webroot mapping.
+If the installed Certbot predates `reconfigure`, upgrade it before this setup.
+
+Then renew any due/expired certificates and enable the packaged host timer:
 
 ```bash
 sudo certbot renew
-docker service update --force furanocoumarins_nginx
+sudo systemctl enable --now certbot.timer
+sudo systemctl list-timers --all certbot.timer
 ```
 
-Example cron entry (`crontab -e`):
+The packaged timer runs `certbot renew` unattended. These timer commands assume
+the distribution package's `certbot.timer`; a snap installation uses its own
+renewal schedule. Keep exactly one active Certbot scheduler. Remove the previous
+custom cron entry `certbot renew --quiet && docker service update --force ...`
+and any obsolete pre/post hooks that stop nginx or change its published ports.
+Do not add a second cron schedule alongside the packaged timer.
 
-```cron
-0 3 * * * certbot renew --quiet && docker service update --force furanocoumarins_nginx
+Validate future renewal and the deploy hook together:
+
+```bash
+sudo certbot renew --dry-run --run-deploy-hooks
+sudo journalctl -u certbot.service --since today
 ```
+
+Dry-run uses staging issuance and leaves the live certificate unchanged; the
+explicit deploy-hook flag checks reload against the current live files. Verify
+the certificate served by both public HTTPS hosts after a real renewal. A hook
+failure leaves nginx serving its previously loaded certificate; fix the reported
+error and run the installed deploy hook directly to retry the reload.
+
+The isolated local-CA regression harness requires an already running Docker
+engine and downloads disposable test images. It issues separate certificates
+for both hosts with Pebble, schedules `certbot renew` every minute, compares
+stored and served serials, and checks that the next not-due cycle skips reload:
+
+```bash
+bash deploy/swarm/scripts/test-certificate-renewal.sh
+# Or use an existing disposable Podman machine:
+CONTAINER_ENGINE=podman TLS_TEST_EVIDENCE=/private/tmp/tls-test-evidence \
+  bash deploy/swarm/scripts/test-certificate-renewal.sh
+```
+
+`TLS_TEST_EVIDENCE` selects a parent directory; each run creates a unique evidence
+subdirectory. The harness removes its containers, network, tools image and
+private keys, while retaining logs, serials and renewal settings. It uses only a
+local CA and a test-only due threshold; it never requests public certificates
+or changes the production scheduler. Any VM used to provide the engine remains
+the caller's responsibility to stop and remove.
 
 ## Secrets rotation
 

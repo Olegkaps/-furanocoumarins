@@ -144,7 +144,9 @@ cp deploy/swarm/production.conf.example deploy/swarm/production.conf
 nano deploy/swarm/production.conf
 nano env/.env
 nano deploy/swarm/configs/nginx.conf
-sudo certbot certonly --standalone -d api.furan.example.com -d grafana.furan.example.com
+sudo certbot certonly --standalone --cert-name api.furan.example.com -d api.furan.example.com
+sudo certbot certonly --standalone --cert-name grafana.furan.example.com -d grafana.furan.example.com
+sudo install -d -m 0755 /var/www/certbot
 ./deploy/swarm/scripts/init-secrets.sh
 ./deploy/swarm/scripts/deploy.sh
 ./deploy/swarm/scripts/run-auth-import.sh
@@ -156,7 +158,9 @@ Grafana host names in nginx and the Certbot command.
 Configure `env/.env` for cloud S3 (not MinIO) and its existing mail secret.
 The scripts read the ignored `production.conf`; no deployment variables or
 callback files need to be exported. TLS certificates are managed by Certbot on
-the host and mounted into the nginx container.
+the host and mounted into the nginx container. After first deployment, complete
+the [webroot renewal setup](deploy/swarm/README.md#certificate-renewal) to renew
+unattended while nginx keeps ports 80/443 published.
 
 Full setup, certificate renewal, and secrets rotation: [deploy/swarm/README.md](deploy/swarm/README.md).
 

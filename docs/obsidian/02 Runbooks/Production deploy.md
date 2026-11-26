@@ -63,12 +63,11 @@ Confirm externally:
 
 ## Rotation And Renewal
 
-TLS renewal:
-
-```bash
-sudo certbot renew
-docker service update --force furanocoumarins_nginx
-```
+TLS uses the host Certbot timer, a shared HTTP webroot and a deploy hook that
+checks and reloads the local nginx tasks only after successful renewal. Complete
+the [one-time webroot setup](../../../deploy/swarm/README.md#certificate-renewal),
+including migration away from the host nginx installer and removal of old cron
+entries. Renewal keeps ports 80/443 published.
 
 Secret rotation requires recreating the relevant Docker secret and redeploying
 the stack. See the full Swarm guide before rotating production secrets.

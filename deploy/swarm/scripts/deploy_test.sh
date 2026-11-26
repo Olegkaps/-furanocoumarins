@@ -83,3 +83,5 @@ fi
 grep -Fq "info --format" "${CASE_DIR}/calls" || fail "tagged preflight did not reach Docker"
 
 echo "deploy pinned-image preflight tests passed"
+
+bash "${ROOT_DIR}/deploy/swarm/scripts/reload-nginx-certificates_test.sh"
