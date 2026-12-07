@@ -2,3 +2,4 @@
 .chemical-alternatives__family { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px 0; }
 .chemical-alternatives__family p { margin-top: 0; }
 .chemical-alternatives__family ul { padding-left: 20px; }
+.column-alternative-target { color: var(--color-danger, #b42318); }

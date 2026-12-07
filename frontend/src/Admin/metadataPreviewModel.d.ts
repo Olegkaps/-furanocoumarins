@@ -7,7 +7,7 @@ export type MetadataColumn = MetadataViews & {
   classification?: { level: number; tag?: string }; link_template?: string;
   set_choices?: string[]; legacy_flags?: string[];
 };
-export type MetadataSheet = { name: string; source_sheets: string[]; columns: MetadataColumn[]; count_column?: string };
+export type MetadataSheet = { name: string; source_sheets: string[]; columns: MetadataColumn[]; count_column?: string; column_groups?: { name: string; columns: string[] }[] };
 export type GeneratedSearchSetting = { classification_tag: string; label?: string; search: { apply: boolean; order: number } };
 export type MetadataDocument = { schema_version: number; importable: boolean; sheets: MetadataSheet[]; legacy_metadata?: string[][]; generated_search_columns?: GeneratedSearchSetting[] | null };
 export type PreviewColumn = MetadataColumn & { sheet: string };

@@ -16,7 +16,7 @@ const server = await createServer({
   } }],
 });
 after(() => server.close());
-const { ColumnEditor, GeneratedSearchFields, parseDraft } = await server.ssrLoadModule("/src/Admin/MetadataEditor.tsx");
+const { ColumnEditor, ColumnGroups, GeneratedSearchFields, parseDraft } = await server.ssrLoadModule("/src/Admin/MetadataEditor.tsx");
 const nodes = node => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props?.children)];
 
 test("generated field controls edit the canonical document independently of physical search", () => {
@@ -109,4 +109,26 @@ test("main fact comment control preserves the flag through JSON and hidden setti
   assert.equal(saved.sheets[0].columns[0].hidden, true);
   const chemicalSheet = { ...sheet, name: "structures" };
   assert.equal(flag(ColumnEditor({ column, sheet: chemicalSheet, sheets: [chemicalSheet], onChange() {}, onRemove() {} })), undefined);
+});
+
+
+test("related search column controls edit canonical groups and retain missing members for repair", () => {
+  let sheet = { name: "structures", source_sheets: ["Chemicals"], columns: [
+    { name: "cid", data_type: "text", ...defaultMetadataViews(1) },
+    { name: "planar", data_type: "text", ...defaultMetadataViews(2) },
+  ] };
+  const render = () => ColumnGroups({ sheet, sheetIndex: 2, onChange: next => { sheet = next; } });
+  const button = text => nodes(render()).find(node => node.type === "button" && node.props.children === text);
+  button("Add related columns group").props.onClick();
+  nodes(render()).find(node => node.type === "input" && node.props.type !== "checkbox").props.onChange({ target: { value: "IDs" } });
+  for (const index of [0, 1]) nodes(render()).filter(node => node.props.type === "checkbox")[index].props.onChange({ target: { checked: true } });
+  assert.deepEqual(JSON.parse(JSON.stringify(sheet.column_groups)), [{ name: "IDs", columns: ["cid", "planar"] }]);
+  const document = { schema_version: 2, importable: true, sheets: [sheet] };
+  assert.deepEqual(parseDraft(JSON.stringify(document)).sheets[0].column_groups, sheet.column_groups);
+  sheet = { ...sheet, columns: [sheet.columns[0]] };
+  assert.match(renderToStaticMarkup(render()), /planar \(column missing\)/);
+  nodes(render()).filter(node => node.props.type === "checkbox")[1].props.onChange({ target: { checked: false } });
+  assert.deepEqual(sheet.column_groups[0].columns, ["cid"]);
+  nodes(render()).find(node => node.props?.["aria-label"] === "Remove related columns group 1").props.onClick();
+  assert.deepEqual(sheet.column_groups, []);
 });

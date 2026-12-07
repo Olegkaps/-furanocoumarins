@@ -494,7 +494,7 @@ function metadataRevision(data: unknown): string {
 // ETags keep unchanged responses cheap while other admins can change the pin.
 async function revalidateMetadata(reqConfig?: AxiosRequestConfig): Promise<AxiosResponse> {
   const generation = cacheGeneration;
-  const key = "structured-metadata-v2";
+  const key = "structured-metadata-v3";
   const id = entryId("metadata", key);
   const cached = await readEntry(id, key);
   if (generation !== cacheGeneration) return revalidateMetadata(reqConfig);

@@ -77,8 +77,13 @@ func (r *SearchReader) FetchMetadata(c *fiber.Ctx) (*domainsearch.MetadataRespon
 		return nil, err
 	}
 	version := tableVersion(activeTable)
+	var columnGroups []metadata.ColumnGroup
+	for _, sheet := range document.Sheets {
+		columnGroups = append(columnGroups, sheet.ColumnGroups...)
+	}
 	return &domainsearch.MetadataResponse{
 		Metadata:               runtimeColumns,
+		ColumnGroups:           columnGroups,
 		GeneratedSearchColumns: generated,
 		TableTimestamp:         activeTable.Timestamp,
 		MetadataVersion:        version.MetadataVersion,

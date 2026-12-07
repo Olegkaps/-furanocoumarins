@@ -245,6 +245,9 @@ export function SavedSearchWorkspace({
     void save(targetPath, targetParams).then((saved) => {
       if (currentMutation !== mutation.current || sourceRoute !== mutationRoute.current) return;
       setLoadError(null);
+      const savedParams = withoutSavedID(new URLSearchParams(saved.search));
+      paramsRef.current = savedParams;
+      setParamsState(savedParams);
       setResolved(saved);
       navigate({ pathname: saved.path, search: `?s=${encodeURIComponent(saved.id)}` }, options);
     }).catch(() => {

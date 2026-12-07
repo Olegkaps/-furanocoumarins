@@ -221,8 +221,11 @@ func TestEmptySearchGETAndPOSTKeepObservationsEmptyWithoutSourceCatalog(t *testi
 func TestSearchProjectionOmitsChemicalAlternatives(t *testing.T) {
 	source := projectionFixture()
 	source.ChemicalAlternatives = &domainsearch.ChemicalAlternatives{PrimaryColumn: "pubchemcid"}
+	source.ColumnAlternatives = []domainsearch.ColumnAlternative{{From: "names", To: "species", Query: "species = 'x'"}}
 	projected, err := projectSearch(source, []string{"names"}, 21)
 	require.NoError(t, err)
 	require.Nil(t, projected.ChemicalAlternatives)
+	require.Nil(t, projected.ColumnAlternatives)
 	require.NotNil(t, source.ChemicalAlternatives)
+	require.NotEmpty(t, source.ColumnAlternatives)
 }

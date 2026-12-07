@@ -26,6 +26,7 @@ func TestMetadataApplyAllowsStoredValueViewsWithoutReimport(t *testing.T) {
 	c.ShowInResults = Presentation{Apply: true, Order: 1}
 	c.FactComment = true
 	next.Sheets[1].CountColumn = "genus"
+	next.Sheets[1].ColumnGroups = []ColumnGroup{{Name: "taxon", Columns: []string{"genus", "species"}}}
 	next.GeneratedSearchColumns = &[]GeneratedSearchColumn{}
 	next.Sheets[0].Columns[1].LegacyFlags = []string{}
 	next.Sheets[0].Columns[1].SetChoices = []string{}
@@ -60,4 +61,16 @@ func TestMetadataApplyRejectsChangedImportMeaning(t *testing.T) {
 	current := applyFixture()
 	current.Importable = false
 	require.NotEmpty(t, ApplyIncompatibilities(current, applyFixture()))
+}
+
+func TestColumnGroupsRoundTripAndLocalReferences(t *testing.T) {
+	document := applyFixture()
+	document.Sheets[1].ColumnGroups = []ColumnGroup{{Name: "taxon", Columns: []string{"genus", "species"}}}
+	raw, err := json.Marshal(document)
+	require.NoError(t, err)
+	decoded, err := DecodeDraft(raw)
+	require.NoError(t, err)
+	require.Equal(t, document.Sheets[1].ColumnGroups, decoded.Sheets[1].ColumnGroups)
+	document.Sheets[1].ColumnGroups[0].Columns = append(document.Sheets[1].ColumnGroups[0].Columns, "note")
+	require.ErrorContains(t, document.Validate(), "unknown local column")
 }

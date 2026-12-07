@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, getToken, isTokenExists } from "./utils";
 import { Navigate } from "react-router-dom";
+import { Xmark } from "@gravity-ui/icons";
 import { clearApiCache } from "../shared/apiCache";
 import "./MetadataEditor.css";
 import MetadataPreview from "./MetadataPreview";
@@ -62,7 +63,9 @@ function parseDraft(raw: string): Document {
   if (!doc || ![1, 2].includes(doc.schema_version) || typeof doc.importable !== "boolean" ||
     (doc.generated_search_columns != null && (!Array.isArray(doc.generated_search_columns) || !doc.generated_search_columns.every((entry: GeneratedSearchSetting) => entry && typeof entry.classification_tag === "string" && entry.search && typeof entry.search.apply === "boolean" && typeof entry.search.order === "number" && (entry.label === undefined || typeof entry.label === "string")))) ||
     !Array.isArray(doc.sheets) || !doc.sheets.every((s: Sheet) =>
-    s && typeof s.name === "string" && (s.count_column === undefined || typeof s.count_column === "string") && Array.isArray(s.source_sheets) && s.source_sheets.every(v => typeof v === "string") &&
+    s && typeof s.name === "string" && (s.count_column === undefined || typeof s.count_column === "string") &&
+    (s.column_groups == null || Array.isArray(s.column_groups) && s.column_groups.every(group => group && typeof group.name === "string" && Array.isArray(group.columns) && group.columns.every(name => typeof name === "string"))) &&
+    Array.isArray(s.source_sheets) && s.source_sheets.every(v => typeof v === "string") &&
     Array.isArray(s.columns) && s.columns.every(c => c && typeof c.name === "string" && ["text", "set"].includes(c.data_type) &&
       (["label", "description", "external_sheet", "default_column", "domain", "link_template"] as const).every(key => c[key] === undefined || typeof c[key] === "string") &&
       (["primary_key", "reference", "fact_comment", "smiles", "list_name", "hidden"] as const).every(key => c[key] === undefined || typeof c[key] === "boolean") &&
@@ -354,6 +357,7 @@ export default function MetadataEditor() {
           </select><small>Count distinct non-empty values in tree and results entity-count modes. Page links and record identities stay unchanged.</small></label>}
         </div>
         <SheetNames names={sheet.source_sheets} onChange={names => updateSheet(si, { ...sheet, source_sheets: names })} />
+        <ColumnGroups sheet={sheet} sheetIndex={si} onChange={next => updateSheet(si, next)} />
         <p>One specification applies to every worksheet above. Use <code>structures</code> for chemicals, <code>classification</code> for species, and <code>publications</code> for future publication data.</p>
         <CommonColumns sheet={sheet} sheets={doc.sheets} onChange={columns => updateSheet(si, { ...sheet, columns })} />
         {sheet.columns.map((column, ci) => <ColumnEditor path={["sheets", si, "columns", ci]} key={ci} column={column} sheet={sheet} sheets={doc.sheets}
@@ -419,6 +423,32 @@ function ColumnEditor({ path, column: c, resolvedColumn, sheet, sheets, onChange
     <button className="btn btn-danger" type="button" onClick={onRemove}>Remove column</button>
     </fieldset>
   </details>;
+}
+
+export function ColumnGroups({ sheet, sheetIndex, onChange }: { sheet: Sheet; sheetIndex: number; onChange: (sheet: Sheet) => void }) {
+  const groups = sheet.column_groups ?? [];
+  const changeGroup = (index: number, group: NonNullable<Sheet["column_groups"]>[number]) =>
+    onChange({ ...sheet, column_groups: groups.map((item, i) => i === index ? group : item) });
+  return <fieldset className="metadata-column-groups"><legend>Related search columns</legend>
+    <p>When a search has no results, offer another column from the same group while keeping the other conditions.</p>
+    {groups.map((group, index) => {
+      const local = sheet.columns.map(column => column.name).filter(Boolean);
+      const names = [...new Set([...local, ...group.columns])];
+      return <fieldset className="metadata-column-group" data-path={pathKey(["sheets", sheetIndex, "column_groups", index])} key={index}>
+        <legend>Related columns {index + 1}</legend>
+        <label>Group name<input data-field={pathKey(["name"])} value={group.name} onChange={event => changeGroup(index, { ...group, name: event.target.value })} /></label>
+        <div className="metadata-column-group__choices">{names.map(name => {
+          const memberIndex = group.columns.indexOf(name);
+          return <label key={name}><input type="checkbox" checked={memberIndex >= 0}
+            data-field={memberIndex >= 0 ? pathKey(["columns", memberIndex]) : undefined}
+            onChange={event => changeGroup(index, { ...group, columns: event.target.checked ? [...group.columns, name] : group.columns.filter(value => value !== name) })} />
+            <span>{name}{!local.includes(name) ? " (column missing)" : ""}</span></label>;
+        })}</div>
+        <button type="button" className="btn btn-danger" aria-label={`Remove related columns group ${index + 1}`} onClick={() => onChange({ ...sheet, column_groups: groups.filter((_, i) => i !== index) })}><Xmark aria-hidden /> Remove group</button>
+      </fieldset>;
+    })}
+    <button type="button" className="btn" onClick={() => onChange({ ...sheet, column_groups: [...groups, { name: "", columns: [] }] })}>Add related columns group</button>
+  </fieldset>;
 }
 
 function SheetNames({ names, onChange }: { names: string[]; onChange: (names: string[]) => void }) {

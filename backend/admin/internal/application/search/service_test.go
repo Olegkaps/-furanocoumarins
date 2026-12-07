@@ -10,6 +10,7 @@ import (
 
 	appsearch "admin/internal/application/search"
 	domainsearch "admin/internal/domain/search"
+	"admin/internal/pkg/metadata"
 )
 
 type stubReader struct {
@@ -196,4 +197,19 @@ func TestServiceSearchIncludesHiddenFactCommentAndObservationIdentity(t *testing
 		assert.Equal(t, "observation-1", result.Data[0]["uuid"])
 		assert.Equal(t, "review needed", result.Data[0]["note"])
 	}
+}
+
+func TestColumnAlternativesOnlyForEmptySearch(t *testing.T) {
+	reader := &stubReader{version: domainsearch.TableVersion{TableData: "table"}, metadata: &domainsearch.MetadataResponse{
+		Metadata:     []domainsearch.ColumnMeta{{Column: "cid", DataType: "text"}, {Column: "planar", DataType: "text"}},
+		ColumnGroups: []metadata.ColumnGroup{{Name: "identifiers", Columns: []string{"cid", "planar"}}},
+	}}
+	service := appsearch.NewService(reader, nil)
+	empty, err := service.Search(nil, "cid = '42'")
+	require.NoError(t, err)
+	require.Equal(t, "planar = '42'", empty.ColumnAlternatives[0].Query)
+	reader.searchData = []map[string]any{{"cid": "42"}}
+	nonempty, err := service.Search(nil, "cid = '42'")
+	require.NoError(t, err)
+	require.Empty(t, nonempty.ColumnAlternatives)
 }

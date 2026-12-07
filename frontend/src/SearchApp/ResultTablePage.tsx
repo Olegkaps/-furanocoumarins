@@ -53,7 +53,7 @@ export function AppResultTable() {
     plusSeries.length > 1 || minusResponses.length > 0 || hiddenQueries.length > 0;
   const showEmptyResponse =
     !compareModeActive && !isEmpty(baseResponse) && baseResponse["data"]?.length === 0;
-  const showChemicalHint = showEmptyResponse && !!baseResponse.chemical_alternatives?.families.length;
+  const showChemicalHint = showEmptyResponse && (!!baseResponse.chemical_alternatives?.families.length || !!baseResponse.column_alternatives?.length);
 
   return (
     <>
@@ -63,7 +63,7 @@ export function AppResultTable() {
       <div className="page-toolbar">
         <SearchLine tourTarget="table-query" />
         {showEmptyResponse ? (
-          <EmptyResponse chemicalAlternatives={baseResponse.chemical_alternatives} />
+          <EmptyResponse chemicalAlternatives={baseResponse.chemical_alternatives} columnAlternatives={baseResponse.column_alternatives} />
         ) : hasVisibleData ? (
           <SearchLink path="/tree" text="Phylogenetic Tree" disabled={!treeAvailable} />
         ) : null}

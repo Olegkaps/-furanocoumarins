@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { ChevronRight } from "@gravity-ui/icons";
 import { compactStructureQuery } from "./StructureOptions";
 import { QueryInput } from "./QueryInput";
 import { useWorkspaceSearchParams, WorkspaceLink, type SearchWorkspacePath } from "./SavedSearchWorkspace";
 import { ChemicalAlternativesPanel, type ChemicalAlternatives } from "./ChemicalAlternatives";
+import { alternativeQueryParts } from "./columnAlternativeHighlight";
 
 /** Search form that only updates the URL; data loading is owned by useCompareSeries. */
 export function SearchLine({
@@ -58,9 +60,24 @@ export function SearchLine({
   );
 }
 
-export function EmptyResponse({ chemicalAlternatives }: { chemicalAlternatives?: ChemicalAlternatives }) {
-  if (chemicalAlternatives?.families.length) return <ChemicalAlternativesPanel alternatives={chemicalAlternatives} />;
-  return <p className="empty-state">No data for given request</p>;
+export function EmptyResponse({ chemicalAlternatives, columnAlternatives = [] }: { chemicalAlternatives?: ChemicalAlternatives; columnAlternatives?: Array<{ group: string; from: string; to: string; query: string }> }) {
+  const [searchParams] = useWorkspaceSearchParams();
+  const { pathname } = useLocation();
+  const path: SearchWorkspacePath = pathname === "/tree" ? "/tree" : "/table";
+  return <>
+    {chemicalAlternatives?.families.length ? <ChemicalAlternativesPanel alternatives={chemicalAlternatives} /> : <p className="empty-state">No data for given request</p>}
+    {columnAlternatives.length > 0 && <section aria-label="Alternative searches">
+      <p>Try a related column, keeping your other conditions:</p>
+      <ul>{columnAlternatives.map(alternative => {
+        const next = new URLSearchParams(searchParams);
+        next.set("query", alternative.query);
+        return <li key={`${alternative.from}:${alternative.to}`}>
+          <WorkspaceLink path={path} params={next}>{alternativeQueryParts(searchParams.get("query") ?? "", alternative.query, alternative.from, alternative.to).map((part, i) => part.changed
+            ? <span className="column-alternative-target" key={i}>{part.text}</span> : part.text)}</WorkspaceLink>
+        </li>;
+      })}</ul>
+    </section>}
+  </>;
 }
 
 export function SearchLink({ path, text, disabled = false }: { path: SearchWorkspacePath; text: string; disabled?: boolean }) {

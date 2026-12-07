@@ -48,7 +48,7 @@ export function AppPhilogeneticTree() {
     plusSeries.length > 1 || minusResponses.length > 0 || hiddenQueries.length > 0;
   const showEmptyResponse =
     !compareModeActive && !isEmpty(baseResponse) && baseResponse["data"]?.length === 0;
-  const showChemicalHint = showEmptyResponse && !!baseResponse.chemical_alternatives?.families.length;
+  const showChemicalHint = showEmptyResponse && (!!baseResponse.chemical_alternatives?.families.length || !!baseResponse.column_alternatives?.length);
 
   return (
     <>
@@ -58,7 +58,7 @@ export function AppPhilogeneticTree() {
       <div className="page-toolbar">
         <SearchLine tourTarget="tree-query" />
         {showEmptyResponse ? (
-          <EmptyResponse chemicalAlternatives={baseResponse.chemical_alternatives} />
+          <EmptyResponse chemicalAlternatives={baseResponse.chemical_alternatives} columnAlternatives={baseResponse.column_alternatives} />
         ) : hasVisibleData ? (
           <SearchLink path="/table" text="Result Table" />
         ) : null}

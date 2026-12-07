@@ -278,6 +278,26 @@ columns and generated search fields. Changes to physical columns, types, keys,
 joins, defaults or classification/structure semantics require a reimport.
 Hidden columns retain their settings but do not appear in these views.
 
+For related search columns, add `column_groups` to their sheet in the JSON
+editor. Each column must be defined in that sheet:
+
+```json
+{
+  "column_groups": [
+    {
+      "name": "PubChem identifiers",
+      "columns": ["pubchemcid", "planar_pubchemcid"]
+    }
+  ]
+}
+```
+
+After saving and applying the version to the active dataset, a search with no
+results can offer a search in a linked column. Selecting an offer replaces that
+column throughout the query while keeping all other conditions. Only columns
+available in the active search can be offered; searches with results do not show
+these alternatives. Publishing without applying affects future imports instead.
+
 Admin API: `POST /metadata-versions/check-apply` accepts a `document` object and
 returns `can_apply`, `reasons`, and the current `active_table` when one exists.
 `POST /metadata-versions` accepts optional `apply` (default `false`). Applying

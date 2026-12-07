@@ -63,12 +63,16 @@ func (s *Service) Search(c *fiber.Ctx, query string) (*domainsearch.SearchRespon
 		return nil, err
 	}
 
-	return &domainsearch.SearchResponse{
+	result := &domainsearch.SearchResponse{
 		TableVersion:   version,
 		Metadata:       meta.Metadata,
 		Data:           data,
 		TableTimestamp: meta.TableTimestamp,
-	}, nil
+	}
+	if len(data) == 0 {
+		result.ColumnAlternatives = linkedColumnAlternatives(query, meta.ColumnGroups, meta.Metadata)
+	}
+	return result, nil
 }
 
 func appendRequiredColumns(selected []string, metadata []domainsearch.ColumnMeta) []string {

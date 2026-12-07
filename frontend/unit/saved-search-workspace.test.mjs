@@ -288,3 +288,30 @@ test("automatic conversion skips empty workspaces, absent queries, existing IDs,
   assert.equal(lifecycle.shouldSaveLegacySearch("already-saved", new URLSearchParams("query=ok"), ""), false);
   assert.equal(lifecycle.shouldSaveLegacySearch("", new URLSearchParams("query=ok"), "previous failure"), false);
 });
+
+test("following an alternative from a resolved short search preserves options and navigates to the new saved query", async () => {
+  lifecycleHooks.resetHooks();
+  lifecycleAPI.resetAPI();
+  lifecycleRouter.navigations.length = 0;
+  const previous = { id: "old", path: "/table", search: "?query=cid%3D%27111%27&tag=accepted&chemical_identity=all", expires_at: "2099-01-01T00:00:00Z" };
+  const rendered = renderLifecycle("/table", "?s=old", { savedSearch: previous }, "saved-old");
+  runLifecycleEffects();
+  const alternative = new URLSearchParams(rendered.props.value.params);
+  alternative.set("query", "planar = '111'");
+  rendered.props.value.navigate("/table", alternative);
+  const body = lifecycleAPI.calls[0].body;
+  const params = new URLSearchParams(body.search);
+  assert.equal(params.get("query"), "planar = '111'");
+  assert.equal(params.get("tag"), "accepted");
+  assert.equal(params.get("chemical_identity"), "all");
+  renderLifecycle("/table", "?s=old", { savedSearch: previous }, "saved-old");
+  runLifecycleEffects();
+  lifecycleAPI.pending[0].resolve({ data: { id: "new", expires_at: "2099-01-01T00:00:00Z" } });
+  await flushPromises();
+  assert.equal(lifecycleRouter.navigations[0]?.to.search, "?s=new");
+  const updated = renderLifecycle("/table", "?s=new", null, "saved-new");
+  runLifecycleEffects();
+  assert.equal(updated.props.value.params.get("query"), "planar = '111'");
+  assert.equal(updated.props.value.params.get("tag"), "accepted");
+  assert.equal(updated.props.value.params.get("chemical_identity"), "all");
+});

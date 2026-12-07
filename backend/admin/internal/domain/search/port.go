@@ -45,6 +45,7 @@ func (v TableVersion) Equal(other TableVersion) bool {
 // MetadataResponse is the result of /metadata.
 type MetadataResponse struct {
 	Metadata               []ColumnMeta                              `json:"metadata"`
+	ColumnGroups           []metadata.ColumnGroup                    `json:"column_groups,omitempty"`
 	GeneratedSearchColumns *[]metadata.ResolvedGeneratedSearchColumn `json:"generated_search_columns,omitempty"`
 	TableTimestamp         time.Time                                 `json:"timestamp"`
 	MetadataVersion        int64                                     `json:"metadata_version"`
@@ -71,12 +72,20 @@ type ChemicalAlternativeFamily struct {
 // SearchResponse is the result of /search.
 type SearchResponse struct {
 	ChemicalAlternatives *ChemicalAlternatives  `json:"chemical_alternatives,omitempty"`
+	ColumnAlternatives   []ColumnAlternative    `json:"column_alternatives,omitempty"`
 	TableVersion         TableVersion           `json:"-"`
 	Metadata             []ColumnMeta           `json:"metadata"`
 	Data                 []map[string]any       `json:"data"`
 	TableTimestamp       time.Time              `json:"timestamp"`
 	Truncated            *bool                  `json:"truncated,omitempty"`
 	EntityGroups         map[string]EntityGroup `json:"entity_groups,omitempty"`
+}
+
+type ColumnAlternative struct {
+	Group string `json:"group"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Query string `json:"query"`
 }
 
 // EntityGroup contains canonical, unjoined source rows for the count identities

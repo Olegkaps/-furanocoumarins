@@ -25,10 +25,15 @@ type Document struct {
 	GeneratedSearchColumns *[]GeneratedSearchColumn `json:"generated_search_columns,omitempty"`
 }
 type Sheet struct {
-	Name         string   `json:"name"`
-	SourceSheets []string `json:"source_sheets"`
-	Columns      []Column `json:"columns"`
-	CountColumn  string   `json:"count_column,omitempty"`
+	Name         string        `json:"name"`
+	SourceSheets []string      `json:"source_sheets"`
+	Columns      []Column      `json:"columns"`
+	CountColumn  string        `json:"count_column,omitempty"`
+	ColumnGroups []ColumnGroup `json:"column_groups,omitempty"`
+}
+type ColumnGroup struct {
+	Name    string   `json:"name"`
+	Columns []string `json:"columns"`
 }
 type Classification struct {
 	Level int    `json:"level"`
@@ -472,6 +477,13 @@ func (d Document) validate(issues *ValidationError) {
 				issues.add([]any{"sheets", si, "count_column"}, fmt.Errorf("count_column %s.%s does not name a local column (names are case-sensitive)", s.Name, s.CountColumn))
 			} else if countColumn.DataType != "text" {
 				issues.add([]any{"sheets", si, "count_column"}, fmt.Errorf("count_column %s.%s has data_type %q; text is required", s.Name, s.CountColumn, countColumn.DataType))
+			}
+		}
+		for gi, group := range s.ColumnGroups {
+			for ci, name := range group.Columns {
+				if _, ok := columnsByName[name]; !ok {
+					issues.add([]any{"sheets", si, "column_groups", gi, "columns", ci}, fmt.Errorf("column group %s.%s references unknown local column %s", s.Name, group.Name, name))
+				}
 			}
 		}
 		for ci, c := range s.Columns {

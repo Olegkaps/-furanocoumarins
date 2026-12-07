@@ -100,12 +100,16 @@ func TestMetadataApplyIntegrationPublicationPinRuntimeAndRollback(t *testing.T) 
 	changed.Sheets[0].Columns[1].Description = "Current note"
 	changed.Sheets[0].Columns[1].Search = metadata.Presentation{Apply: true, Order: 1}
 	changed.Sheets[1].CountColumn = "tags"
+	changed.Sheets[0].ColumnGroups = []metadata.ColumnGroup{{Name: "linked", Columns: []string{"speciesid", "note"}}}
 	savedOnly, err := store.SaveMetadata(ctx, first.Version, changed, "apply-test")
 	require.NoError(t, err)
 	versions = append(versions, savedOnly.Version)
 	active, err := store.GetActiveTable(nil)
 	require.NoError(t, err)
 	require.Equal(t, first.Version, *active.MetadataVersion, "omitted apply preserves the original pin")
+	beforeApply, err := NewSearchReader(replica).FetchMetadata(nil)
+	require.NoError(t, err)
+	require.Empty(t, beforeApply.ColumnGroups)
 	applied, err := store.SaveMetadata(ctx, savedOnly.Version, changed, "apply-test", target)
 	require.NoError(t, err)
 	versions = append(versions, applied.Version)
@@ -116,6 +120,7 @@ func TestMetadataApplyIntegrationPublicationPinRuntimeAndRollback(t *testing.T) 
 	require.Equal(t, applied.Version, *active.MetadataVersion)
 	public, err := NewSearchReader(replica).FetchMetadata(nil)
 	require.NoError(t, err)
+	require.Equal(t, changed.Sheets[0].ColumnGroups, public.ColumnGroups)
 	for _, c := range public.Metadata {
 		if c.Column == "note" {
 			require.True(t, c.Search.Apply)
