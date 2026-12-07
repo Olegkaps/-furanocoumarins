@@ -319,5 +319,13 @@ Accessible via a secure route (JWT required). It allows:
 - Import/export of data.
 - Editing page content stored in S3: the About page and substance descriptions (by SMILES).
 
+### Shared Markdown macros and page versions
+
+Administrators can define shared Markdown commands in the **Shared Markdown macros** collapsible panel of a page editor. For example, `\newcommand{\species}[1]{*#1*}` allows `\species{Heracleum}` in a page. Saving definitions is separate from saving the page.
+
+`GET /pages/:name` returns Markdown and an `X-Page-Saved-At` version header; a missing page returns 404 with the version `absent`. Admin `PUT /pages/:name` requires `X-Page-Saved-At` for the page and `X-Macros-Saved-At` for the shared definitions. Saving the macro definitions themselves requires only their own version. When a new page starts from a legacy fallback, the client also sends `X-Page-Source-Name` and `X-Page-Source-Saved-At`, and the backend checks that source in the same transaction. A stale version returns 409 and the editor requires a reload. Stored page text is not expanded or rewritten.
+
+The backend adds the page version column at startup. Stop all older backend instances and finish their page writes before starting this version: older writers do not participate in the version check and can overwrite their old S3 objects. Failed conditional writes may leave an unreferenced S3 object if the database outcome is uncertain.
+
 ## License
 [TO DO: MIT]

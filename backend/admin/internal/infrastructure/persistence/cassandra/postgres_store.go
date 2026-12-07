@@ -78,6 +78,7 @@ INSERT INTO chemdb.autocomplete_generation(id) VALUES(1) ON CONFLICT DO NOTHING;
 CREATE OR REPLACE FUNCTION chemdb.invalidate_autocomplete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE chemdb.autocomplete_generation SET generation=generation+1 WHERE id=1; RETURN NULL; END $$;
 CREATE OR REPLACE TRIGGER bibtex_autocomplete_changed AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON chemdb.bibtex FOR EACH STATEMENT EXECUTE FUNCTION chemdb.invalidate_autocomplete();
 CREATE TABLE IF NOT EXISTS chemdb.pages (name text PRIMARY KEY, url text NOT NULL);
+ALTER TABLE chemdb.pages ADD COLUMN IF NOT EXISTS saved_at timestamptz NOT NULL DEFAULT '1970-01-01 00:00:00+00';
 CREATE TABLE IF NOT EXISTS chemdb.metadata_versions (version bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, document jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), created_by text NOT NULL, provenance text NOT NULL, published boolean NOT NULL DEFAULT false);
 ALTER TABLE chemdb.tables ADD COLUMN IF NOT EXISTS metadata_version bigint REFERENCES chemdb.metadata_versions(version);
 ALTER TABLE chemdb.tables ADD COLUMN IF NOT EXISTS metadata_storage_version integer NOT NULL DEFAULT 0;

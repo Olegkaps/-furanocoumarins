@@ -195,6 +195,8 @@ export default function SubstancePage() {
         <EditablePageContent
           content={state.content}
           error={state.error}
+          stale={state.stale}
+          fetchPage={state.fetchPage}
           editMode={state.editMode}
           setEditMode={state.setEditMode}
           editText={state.editText}

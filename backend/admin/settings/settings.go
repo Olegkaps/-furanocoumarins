@@ -118,8 +118,8 @@ func (c Config) Cors() cors.Config {
 	allowOrigin := strings.TrimSpace(c.AllowOrigin)
 	allowCredentials := allowOrigin != "" && allowOrigin != "*"
 	return cors.Config{
-		AllowHeaders:     "Origin,Content-Type,Accept,Content-Length,Accept-Language,Accept-Encoding,Connection,Access-Control-Allow-Origin,Authorization,X-CSRF-Token,If-None-Match",
-		ExposeHeaders:    "ETag,Retry-After",
+		AllowHeaders:     "Origin,Content-Type,Accept,Content-Length,Accept-Language,Accept-Encoding,Connection,Access-Control-Allow-Origin,Authorization,X-CSRF-Token,If-None-Match,X-Page-Saved-At,X-Macros-Saved-At,X-Page-Source-Name,X-Page-Source-Saved-At",
+		ExposeHeaders:    "ETag,Retry-After,X-Page-Saved-At",
 		AllowOrigins:     allowOrigin,
 		AllowOriginsFunc: nil,
 		AllowCredentials: allowCredentials,

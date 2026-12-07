@@ -128,7 +128,7 @@ func TestEveryDomainMutationDeniesAuthenticatedNonAdmin(t *testing.T) {
 		{fiber.MethodGet, "/metadata-versions"}, {fiber.MethodGet, "/metadata-versions/latest"}, {fiber.MethodPost, "/metadata-versions"},
 		{fiber.MethodPost, "/metadata-versions/validate"}, {fiber.MethodPost, "/metadata-versions/check-apply"},
 		{fiber.MethodDelete, "/table/not-a-time"}, {fiber.MethodDelete, "/tables"},
-		{fiber.MethodPut, "/bibtex"}, {fiber.MethodPut, "/pages/about"}, {fiber.MethodPut, "/admin/about/pages"},
+		{fiber.MethodPut, "/bibtex"}, {fiber.MethodPut, "/pages/about"}, {fiber.MethodPut, "/pages/site-markdown-macros"}, {fiber.MethodPut, "/admin/about/pages"},
 		{fiber.MethodPut, "/taxa/0/availability"},
 		{fiber.MethodGet, "/admin/taxon-id-mapping"}, {fiber.MethodPost, "/admin/taxon-id-mapping"},
 		{fiber.MethodGet, "/admin/images"}, {fiber.MethodGet, "/admin/images/list"}, {fiber.MethodPost, "/admin/images"}, {fiber.MethodPut, "/admin/images/not-an-id"}, {fiber.MethodDelete, "/admin/images/not-an-id"},
@@ -224,4 +224,26 @@ func TestNewMetadataPublicationRejectsOldSchemaBeforePersistence(t *testing.T) {
 	payload, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.Contains(t, string(payload), "schema_version 2")
+}
+
+func TestPageWritesRequireVersionsEvenForAdmins(t *testing.T) {
+	container, err := app.New(app.Options{EnvType: "TEST", AuthMaster: &routeAuth{admin: true}})
+	require.NoError(t, err)
+	for _, name := range []string{"about", "site-markdown-macros"} {
+		req := httptest.NewRequest(fiber.MethodPut, "/pages/"+name, strings.NewReader("text"))
+		req.Header.Set("Authorization", "Bearer admin")
+		resp, err := presentation.NewApp(container).Test(req)
+		require.NoError(t, err)
+		require.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
+		require.NoError(t, resp.Body.Close())
+	}
+	req := httptest.NewRequest(fiber.MethodPut, "/pages/about", strings.NewReader("text"))
+	req.Header.Set("Authorization", "Bearer admin")
+	req.Header.Set("X-Page-Saved-At", "absent")
+	req.Header.Set("X-Macros-Saved-At", "absent")
+	req.Header.Set("X-Page-Source-Name", "legacy")
+	resp, err := presentation.NewApp(container).Test(req)
+	require.NoError(t, err)
+	require.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
 }

@@ -3,6 +3,8 @@ package pages
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -70,10 +72,11 @@ func (h *Handler) GetPage(c *fiber.Ctx) error {
 		return response.Resp400(c, fmt.Errorf("name is required"))
 	}
 
-	s3Key, err := h.Container.Cassandra.GetPageKey(name)
+	s3Key, savedAt, err := h.Container.Cassandra.GetPageVersion(c.UserContext(), name)
 	if err != nil {
 		return response.RespErr(c, err)
 	}
+	c.Set("X-Page-Saved-At", savedAt)
 	if s3Key == "" {
 		return response.Resp404(c)
 	}
@@ -173,9 +176,31 @@ func (h *Handler) PutPage(c *fiber.Ctx) error {
 		return response.Resp400(c, fmt.Errorf("content exceeds %d characters", maxPageRunes))
 	}
 
-	if err := h.putPage(context.Background(), name, "pages/"+name+".md", body, "text/markdown; charset=utf-8"); err != nil {
+	expected := c.Get("X-Page-Saved-At")
+	macroExpected := c.Get("X-Macros-Saved-At")
+	sourceName, sourceExpected := c.Get("X-Page-Source-Name"), c.Get("X-Page-Source-Saved-At")
+	if expected == "" || (name != "site-markdown-macros" && macroExpected == "") || (sourceName == "") != (sourceExpected == "") {
+		return response.Resp400(c, fmt.Errorf("page versions are required"))
+	}
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return response.Resp500(c, err)
+	}
+	key := "pages/versions/" + hex.EncodeToString(id[:]) + ".md"
+	_, err := h.Container.Persistence.S3.PutObject(c.UserContext(), &s3.PutObjectInput{Bucket: aws.String(settings.C.S3Bucket), Key: aws.String(key), Body: bytes.NewReader(body), ContentType: aws.String("text/markdown; charset=utf-8")})
+	if err != nil {
 		return response.RespErr(c, err)
 	}
+	ok, savedAt, err := h.Container.Cassandra.CompareAndSetPage(c.UserContext(), name, key, expected, macroExpected, sourceName, sourceExpected)
+	if err != nil {
+		// A failed commit can have an ambiguous outcome; never delete its object.
+		return response.RespErr(c, err)
+	}
+	if !ok {
+		_, _ = h.Container.Persistence.S3.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(settings.C.S3Bucket), Key: aws.String(key)})
+		return c.Status(fiber.StatusConflict).SendString("Page or shared macros changed; reload before editing")
+	}
+	c.Set("X-Page-Saved-At", savedAt)
 	return response.Resp200(c)
 }
 

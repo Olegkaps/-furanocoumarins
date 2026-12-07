@@ -42,6 +42,8 @@ export default function About({ subpageID }: { subpageID?: string }) {
         <EditablePageContent
           content={state.content}
           error={state.error}
+          stale={state.stale}
+          fetchPage={state.fetchPage}
           editMode={state.editMode}
           setEditMode={state.setEditMode}
           editText={state.editText}
