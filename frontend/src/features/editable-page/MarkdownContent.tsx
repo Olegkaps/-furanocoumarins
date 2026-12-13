@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { api } from "../../shared/api";
+import { remarkScripts } from "./remarkScripts.mjs";
 import { expandMarkdownMacros, parseMarkdownMacros, type MarkdownMacros } from "./markdownMacros.mjs";
 
 export const MACROS_PAGE = "site-markdown-macros";
@@ -24,5 +25,5 @@ export function MarkdownContent({ content, draft }: { content: string; draft?: s
   }, []);
   let selected = macros;
   if (draft !== undefined) { try { selected = parseMarkdownMacros(draft); } catch { /* Keep saved definitions until the draft is valid. */ } }
-  return <ReactMarkdown>{expandMarkdownMacros(content, selected)}</ReactMarkdown>;
+  return <ReactMarkdown remarkPlugins={[remarkScripts]}>{expandMarkdownMacros(content, selected)}</ReactMarkdown>;
 }
