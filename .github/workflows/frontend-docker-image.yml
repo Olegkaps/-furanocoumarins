@@ -1,0 +1,60 @@
+name: Frontend Docker Image CI
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+    - "frontend/**"
+    - ".github/workflows/frontend-docker-image.yml"
+
+  pull_request:
+    branches: [ "main" ]
+    paths:
+    - "frontend/**"
+    - ".github/workflows/frontend-docker-image.yml"
+
+jobs:
+  lint:
+    name: Lint (Oxlint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oxc-project/oxlint-action@v2.0.1
+        with:
+          deny: |
+            correctness
+            no-eval
+          warn: |
+            suspicious
+            perf
+          plugins: nextjs jest
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure backend
+        if: github.event_name == 'push'
+        env:
+          BACKEND_HOST: ${{ secrets.BACKEND_HOST }}
+        run: printf 'VITE_REACT_APP_BACKEND_SOURCE=%s\n' "$BACKEND_HOST" > frontend/.env
+
+      - name: Build the Docker image
+        run: docker build ./frontend/ --tag frontend:$GITHUB_SHA
+
+      - name: Login to DockerHub
+        if: github.event_name == 'push'
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKER_USERNAME" --password-stdin
+
+      - name: Push Docker image
+        if: github.event_name == 'push'
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKERHUB_PROJECT_NAME: ${{ secrets.DOCKERHUB_PROJECT_NAME }}
+        run: |
+          docker tag "frontend:$GITHUB_SHA" "$DOCKER_USERNAME/$DOCKERHUB_PROJECT_NAME:$GITHUB_SHA"
+          docker push "$DOCKER_USERNAME/$DOCKERHUB_PROJECT_NAME:$GITHUB_SHA"
