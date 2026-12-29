@@ -1277,36 +1277,33 @@ function ResultsWorkspace({
           minHeight: 0,
         }}
       >
-        {smilesMeta && displaySmiles !== "" ? (
-          <Container key={displaySmiles}>
-            {smilesMeta.render(displaySmiles)}
-          </Container>
-        ) : (
-          <Container>
+        {/* Hover must not change the page's scroll limit and move the row under the pointer. */}
+        <Container key={displaySmiles} style={{ height: 234, overflow: "auto" }}>
+          {smilesMeta && displaySmiles !== "" ? (
+            smilesMeta.render(displaySmiles)
+          ) : (
             <p className="empty-state" style={{ padding: 24, margin: 0 }}>
               {currentChemical === ""
                 ? "Hover or select a chemical to show its structure"
                 : "No SMILES for this chemical"}
             </p>
-          </Container>
-        )}
+          )}
+        </Container>
 
-        {!showPublications ? (
-          <Container>
-            <p className="empty-state" style={{ padding: 24, margin: 0 }}>
-              Select species or chemical
-            </p>
-          </Container>
-        ) : (
-          <ScrollableContainer height="320px">
+        <ScrollableContainer height="320px">
+          {showPublications ? (
             <ResultTable
               rows={valueRows}
               meta={meta}
               referenceCount={referenceCount}
               articleSeriesColors={articleSeriesColors}
             />
-          </ScrollableContainer>
-        )}
+          ) : (
+            <p className="empty-state" style={{ padding: 24, margin: 0 }}>
+              Select species or chemical
+            </p>
+          )}
+        </ScrollableContainer>
       </div>
 
       <SidePanel
